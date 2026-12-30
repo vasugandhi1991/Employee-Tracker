@@ -17,6 +17,7 @@ export default function EntryForm({ state, setState, emp, date, locked, director
   const tasks = tasksOn(state, emp, date);
   const outputs = state.outputs[person.dept]; // this department's reference list
   const projectName = (a: Activity) => state.projects.find((p) => p.id === a.project)!.name;
+  const tone = (a: Activity) => state.projects.findIndex((p) => p.id === a.project) % 6; // each project keeps its colour
   const saved: Day = state.days[key(emp, date)] ?? emptyDay();
   const [step, setStep] = useState<"input" | "output">("input");
   const [day, setDay] = useState({ ...saved, lunch: String(saved.lunch) });
@@ -113,8 +114,8 @@ export default function EntryForm({ state, setState, emp, date, locked, director
       <form onSubmit={submit} noValidate>
         {working && <div className="mb-4 grid grid-cols-2 gap-3" role="group" aria-label="Steps">
           {([["input", "1. Input", `${h(total)} across ${worked.length} ${worked.length === 1 ? "task" : "tasks"}`], ["output", "2. Output", worked.length ? `${worked.filter(hasOutput).length} of ${worked.length} tasks have output` : "Add hours first"]] as const).map(([id, title, sub]) =>
-            <button key={id} type="button" aria-current={step === id ? "step" : undefined} onClick={() => go(id)}
-              className={`cursor-pointer rounded-lg border px-4 py-3 text-left ${step === id ? "border-brand bg-blue-50 ring-1 ring-brand" : "border-line bg-white hover:bg-gray-50"}`}>
+            <button key={id} type="button" data-step={id} aria-current={step === id ? "step" : undefined} onClick={() => go(id)}
+              className={`pick cursor-pointer rounded-lg border px-4 py-3 text-left ${step === id ? "border-brand bg-tint ring-1 ring-brand" : "border-line bg-panel hover:bg-wash"}`}>
               <span className="block font-semibold">{title}</span><span className="text-sm text-soft">{sub}</span>
             </button>)}
         </div>}
@@ -130,9 +131,9 @@ export default function EntryForm({ state, setState, emp, date, locked, director
             </div>
             {working && <div className="card"><table className="w-full">
               <thead><tr><th className="th">Task</th><th className="th">Project</th><th className="th !text-right">Target hours</th><th className="th !text-right">{date === today() ? "Your hours today" : "Your hours"}</th><th className="th !text-right">Month so far</th>{!director && !locked && <th className="th"><span className="sr-only">Edit</span></th>}</tr></thead>
-              <tbody>{tasks.map((a) => <tr key={a.id} className={error?.task === a.id ? "bg-red-50" : ""}>
+              <tbody>{tasks.map((a) => <tr key={a.id} className={error?.task === a.id ? "bg-badtint" : ""}>
                 <td className="td !align-middle font-medium">{a.name}</td>
-                <td className="td !align-middle text-soft">{projectName(a)}</td>
+                <td className="td !align-middle text-soft"><span className="proj" data-tone={tone(a)}>{projectName(a)}</span></td>
                 <td className="td text-right !align-middle">{taskTarget(state, a, date) ? h(taskTarget(state, a, date)) : <span className="text-soft">Not set</span>}</td>
                 <td className="td w-36"><input className="field text-right" inputMode="decimal" placeholder="0" aria-label={`${a.name}, ${projectName(a)}, your hours`} value={hours[a.id] ?? ""} onChange={(e) => { setHours({ ...hours, [a.id]: e.target.value }); touch(); }} /></td>
                 <td className="td text-right whitespace-nowrap !align-middle">{monthCell(a)}</td>
@@ -143,13 +144,13 @@ export default function EntryForm({ state, setState, emp, date, locked, director
             </table></div>}
           </>}
           {working && step === "output" && <div className="space-y-3">
-            {worked.map((a) => <section key={a.id} aria-label={`${a.name}, ${projectName(a)}`} className={`card grid grid-cols-[15rem_1fr] gap-6 p-4 ${error?.task === a.id ? "!border-red-600" : ""}`}>
-              <div><h3 className="font-semibold">{a.name}</h3><p className="text-sm text-soft">{projectName(a)}</p><p className="mt-2 text-sm"><strong>{h(num(hours[a.id]))}</strong> spent</p></div>
+            {worked.map((a) => <section key={a.id} aria-label={`${a.name}, ${projectName(a)}`} className={`card grid grid-cols-[15rem_1fr] gap-6 p-4 ${error?.task === a.id ? "!border-bad" : ""}`}>
+              <div className="out-side" data-tone={tone(a)}><h3 className="font-semibold">{a.name}</h3><p className="text-sm text-soft">{projectName(a)}</p><p className="mt-2 text-sm"><strong>{h(num(hours[a.id]))}</strong> spent</p></div>
               <div>
                 <div className="grid grid-cols-3 gap-x-4 gap-y-3">
                   {draft(a).items.map((x) => { const at = `${a.name}, ${projectName(a)}, ${x.metric}`; return <div key={x.metric}>
                     <div className="flex items-center justify-between gap-2 text-sm"><label htmlFor={`qty-${a.id}-${x.metric}`}>{x.metric}</label>
-                      <button type="button" title="Remove from this task" aria-label={`Remove ${at}`} className="size-6 shrink-0 cursor-pointer rounded text-soft hover:bg-gray-100 hover:text-ink" onClick={() => removeFrom(a, x.metric)}>×</button></div>
+                      <button type="button" title="Remove from this task" aria-label={`Remove ${at}`} className="size-6 shrink-0 cursor-pointer rounded text-soft hover:bg-track hover:text-ink" onClick={() => removeFrom(a, x.metric)}>×</button></div>
                     <input id={`qty-${a.id}-${x.metric}`} className="field mt-1" inputMode="numeric" placeholder="0" aria-label={at} value={x.qty} onChange={(e) => change(a, { items: draft(a).items.map((y) => (y.metric === x.metric ? { ...y, qty: e.target.value } : y)) })} />
                   </div>; })}
                 </div>
@@ -174,8 +175,8 @@ export default function EntryForm({ state, setState, emp, date, locked, director
           </div>}
         </fieldset>
         {saved.edits.length > 0 && <ul className="mt-3 text-xs text-soft">{saved.edits.map((x, i) => <li key={i}>{x.note}, {new Date(x.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</li>)}</ul>}
-        {!locked && <div className="sticky bottom-0 z-10 -mx-4 mt-4 border-t border-line bg-white px-4 py-3">
-          {error && <p role="alert" className="mb-2 text-sm font-medium text-red-700">{error.text}</p>}
+        {!locked && <div className="save-bar sticky bottom-0 z-10 -mx-4 mt-4 border-t border-line bg-panel px-4 py-3">
+          {error && <p role="alert" className="mb-2 text-sm font-medium text-bad">{error.text}</p>}
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm"><strong className="text-lg">{h(total)}</strong> of {h(target)} target for the day{target > total && <span className="text-soft">, {h(sum([target, -total]))} to go</span>}</p>
             <div className="flex gap-2">

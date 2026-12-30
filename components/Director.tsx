@@ -18,12 +18,12 @@ export default function Director({ dept, setDept, ...p }: ViewProps & { dept: st
     </select></label>;
   return (
     <>
-      <nav className="mb-6 flex gap-1 border-b border-line" aria-label="Admin sections">
+      <nav className="tabs mb-6 flex gap-1 border-b border-line" aria-label="Admin sections">
         {TABS.map((t) => <button key={t} aria-current={t === tab ? "page" : undefined}
           onClick={() => { if (p.leave()) { p.dirty.current = false; setTab(t); setMsg(""); } }}
           className={`-mb-px min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium ${t === tab ? "border-brand text-brand" : "border-transparent text-soft hover:text-ink"}`}>{t}</button>)}
       </nav>
-      <p role="status" className="mb-4 text-sm font-medium text-green-800 empty:hidden">{msg}</p>
+      <p role="status" className="mb-4 text-sm font-medium text-good empty:hidden">{msg}</p>
       {tab !== "Performance" && <div className="mb-6 w-44">{deptFilter}</div>}
       {tab === "Daily" && <Daily state={shown} today={p.today} onEdit={(emp, date) => { setMsg(""); setEdit({ emp, date }); }} />}
       {tab === "Performance" && <Performance deptFilter={deptFilter} state={shown} today={p.today} onEdit={(emp, date) => { setMsg(""); setEdit({ emp, date }); }} />}
@@ -60,7 +60,7 @@ function Daily({ state, today, onEdit }: { state: State; today: string; onEdit: 
           <section key={e.id} className="card grid gap-4 p-4 md:grid-cols-[13rem_1fr_auto]" aria-label={e.name}>
             <div>
               <h2 className="font-semibold">{e.name}</h2>
-              <p className={`text-sm ${status === "Missing" ? "font-medium text-red-700" : "text-soft"}`}>{status}</p>
+              <p className={`text-sm ${status === "Missing" ? "font-medium text-bad" : "text-soft"}`}>{status}</p>
               <div className="mt-3"><Meter logged={logged} target={target} max={max} /></div>
             </div>
             <div className="space-y-3 text-sm">
@@ -90,7 +90,7 @@ export function Meter({ logged, target, max }: { logged: number; target: number;
   return (
     <div title={`${h(logged)} logged, ${h(target)} target`}>
       <p className="text-sm"><strong>{h(logged)}</strong> <span className="text-soft">of {h(target)}</span></p>
-      <div className="relative mt-1 h-3 rounded-r bg-gray-100" aria-hidden>
+      <div className="relative mt-1 h-3 rounded-r bg-track" aria-hidden>
         <div className="h-3 rounded-r bg-bar" style={{ width: `${(logged / max) * 100}%` }} />
         {target > 0 && <div className="absolute -top-0.5 h-4 w-0.5 bg-ink" style={{ left: `calc(${(target / max) * 100}% - 2px)` }} />}
       </div>

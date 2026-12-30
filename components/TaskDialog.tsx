@@ -39,7 +39,7 @@ export default function TaskDialog({ state, setState, emp, task, onClose }: {
     onClose();
   };
   return (
-    <dialog ref={ref} aria-labelledby="task-title" onCancel={(e) => { e.preventDefault(); onClose(); }} className="m-auto w-[34rem] rounded-xl bg-white p-6 backdrop:bg-black/40">
+    <dialog ref={ref} aria-labelledby="task-title" onCancel={(e) => { e.preventDefault(); onClose(); }} className="m-auto w-[34rem] rounded-xl bg-panel p-6 backdrop:bg-black/40">
       <form onSubmit={save} noValidate className="space-y-4">
         <h2 id="task-title" className="text-lg font-semibold">{task ? "Edit task" : "Add a task"}</h2>
         <label className="block text-sm">Task name<input autoFocus className="field mt-1" maxLength={80} value={name} onChange={(e) => { setName(e.target.value); setError(""); }} /></label>
@@ -55,11 +55,11 @@ export default function TaskDialog({ state, setState, emp, task, onClose }: {
           <p className="mt-2 text-xs text-soft">These appear ready to fill in on the Output screen. You can add others there on any day.</p>
         </fieldset>
         <p className="text-sm text-soft">Your admin sets the target hours.</p>
-        {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+        {error && <p role="alert" className="text-sm font-medium text-bad">{error}</p>}
         <div className="flex gap-2">
           <button className="btn btn-main">{task ? "Save task" : "Add task"}</button>
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          {task && <button type="button" className="btn ml-auto !text-red-700" onClick={remove}>Remove task</button>}
+          {task && <button type="button" className="btn ml-auto !text-bad" onClick={remove}>Remove task</button>}
         </div>
       </form>
     </dialog>

@@ -11,7 +11,7 @@ export default function WorkingHours(p: ViewProps & { onSaved: (m: string) => vo
       <p className="mt-1 mb-4 max-w-2xl text-sm text-soft">Set the hours you expect from each person. To correct hours someone has logged, use Edit in Daily or Performance.</p>
       <div className="mb-4 grid gap-2 sm:grid-cols-4">
         {p.state.employees.map((e) => <button key={e.id} aria-pressed={e.id === emp} onClick={() => { if (e.id !== emp && p.leave()) { p.dirty.current = false; setEmp(e.id); p.onSaved(""); } }}
-          className={`cursor-pointer rounded-lg border p-3 text-left text-sm ${e.id === emp ? "border-brand bg-blue-50 ring-1 ring-brand" : "border-line bg-white hover:bg-gray-50"}`}>
+          className={`pick cursor-pointer rounded-lg border p-3 text-left text-sm ${e.id === emp ? "border-brand bg-tint ring-1 ring-brand" : "border-line bg-panel hover:bg-wash"}`}>
           <span className="block font-medium">{e.name}</span><span className="text-soft">{h(sum(scheduleFor(p.state, e.id, p.today).week))} a week</span>
         </button>)}
       </div>
@@ -71,7 +71,7 @@ function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { e
         </div>
         <p className="mt-2 text-sm">{splitSum === usual ? `Tasks add up to ${h(splitSum)}, a full day.` : `Tasks add up to ${h(splitSum)}, but the longest day is ${h(usual)}. You can still save.`}</p>
       </fieldset>
-      {error && <p role="alert" className="mt-4 text-sm font-medium text-red-700">{error}</p>}
+      {error && <p role="alert" className="mt-4 text-sm font-medium text-bad">{error}</p>}
       <button className="btn btn-main mt-4">Save working hours</button>
       {history.length > 1 && <div className="mt-6 border-t border-line pt-4 text-sm"><h3 className="font-medium">Hours history</h3>
         <ul className="mt-1 text-soft">{history.map((s) => <li key={s.from}>From {nice(s.from)}: {h(sum(s.week))} a week</li>)}</ul></div>}

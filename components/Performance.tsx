@@ -2,9 +2,10 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { addDays, h, key, monday, monthDates, monthOf, nameKey, nice, outputType, periodStats, range, sum, taskSummary, teamOutputs, type Employee, type State, type TaskRow } from "@/lib/data";
 import { Meter, outputText } from "./Director";
+import { TeamHero } from "./DesignHero";
 
-const pct = (a = 0, b = 0) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "–");
-const gap = (spent: number, target: number) => { const d = sum([spent, -target]); return target <= 0 ? "No target" : Math.abs(d) < 0.05 ? "On target" : `${h(Math.abs(d))} ${d > 0 ? "over" : "under"}`; };
+export const pct = (a = 0, b = 0) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "–");
+export const gap = (spent: number, target: number) => { const d = sum([spent, -target]); return target <= 0 ? "No target" : Math.abs(d) < 0.05 ? "On target" : `${h(Math.abs(d))} ${d > 0 ? "over" : "under"}`; };
 const quarter = (n: number) => Math.round(n * 4) / 4;
 const add = (rows: TaskRow[]) => ({ target: rows.reduce((t, r) => t + r.target, 0), spent: sum(rows.map((r) => r.spent)) });
 const csvCell = (v: string | number) => { let t = String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
@@ -72,42 +73,32 @@ export default function Performance({ state, today, onEdit, deptFilter }: { stat
           <select className="field mt-1 text-ink" value={output} onChange={(e) => setOutput(e.target.value)}><option value="">All outputs</option>{outputs.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
         <button className="btn ml-auto" disabled={!valid} onClick={download}>Download for Excel</button>
       </div>
-      {!valid ? <p role="alert" className="text-sm font-medium text-red-700">Choose a start date before the end date, no later than today and within the past year.</p> :
-        <div className="grid grid-cols-[14rem_1fr] items-start gap-6">
-          <nav aria-label="Employees" className="card overflow-hidden">
+      {!valid ? <p role="alert" className="text-sm font-medium text-bad">Choose a start date before the end date, no later than today and within the past year.</p> :
+        <div className="people-grid grid grid-cols-[14rem_1fr] items-start gap-6">
+          <nav aria-label="Employees" className="people-list card overflow-hidden">
             {[{ id: "", name: work || output ? "Team total" : "Team overview", sub: `${people.length} ${people.length === 1 ? "person" : "people"}` }, ...people.map((x) => ({ id: x.e.id, name: x.e.name, sub: `${h(x.spent)} of ${h(x.target)}` }))].map((x) =>
               <button key={x.id} aria-current={x.id === (one?.e.id ?? "") ? "true" : undefined} onClick={() => setWho(x.id)}
-                className={`block w-full cursor-pointer border-b border-line px-4 py-3 text-left text-sm last:border-0 ${x.id === (one?.e.id ?? "") ? "bg-blue-50 text-brand" : "hover:bg-gray-50"}`}>
+                className={`block w-full cursor-pointer border-b border-line px-4 py-3 text-left text-sm last:border-0 ${x.id === (one?.e.id ?? "") ? "bg-tint text-brand" : "hover:bg-wash"}`}>
                 <span className="block font-medium">{x.name}</span><span className="text-soft">{x.sub}</span></button>)}
           </nav>
           <div className="min-w-0">{one
             ? <Person key={one.e.id} {...one} state={state} dates={dates} today={today} filtered={!!(project || work || output)} onEdit={onEdit} />
             : work || output ? <Team people={people} work={label[0]} output={label[1]} title={`${nice(from)} to ${nice(to)}`} onOpen={setWho} />
-            : <Overview state={state} people={people} title={`${nice(from)} to ${nice(to)}`} onOpen={setWho} />}</div>
+            : <Overview state={state} people={people} dates={dates} today={today} project={project} title={`${nice(from)} to ${nice(to)}`} onOpen={setWho} />}</div>
         </div>}
     </>
   );
 }
 
-type PersonRow = { e: Employee; rows: TaskRow[]; spent: number; target: number; spare: number; missing: string[] };
+export type PersonRow = { e: Employee; rows: TaskRow[]; spent: number; target: number; spare: number; missing: string[] };
 
-function Overview({ state, people, title, onOpen }: { state: State; people: PersonRow[]; title: string; onOpen: (id: string) => void }) {
-  const max = Math.max(1, ...people.flatMap((x) => [x.spent, x.target]));
+function Overview({ state, people, title, onOpen, dates, today, project }: { state: State; people: PersonRow[]; title: string; onOpen: (id: string) => void; dates: string[]; today: string; project: string }) {
   const byProject = state.projects.map((p) => ({ p, ...add(people.flatMap((x) => x.rows.filter((r) => r.task.project === p.id))), who: people.filter((x) => x.rows.some((r) => r.task.project === p.id && r.spent > 0)) }))
     .filter((x) => x.spent > 0 || x.target > 0);
   const pmax = Math.max(1, ...byProject.flatMap((x) => [x.spent, x.target]));
   return (
     <>
-      <h1 className="text-xl font-semibold">Team overview</h1>
-      <p className="mt-1 mb-4 text-sm text-soft">{title}. Bars show achieved hours; the black mark is the target.</p>
-      <div className="card mb-6"><table className="w-full">
-        <thead><tr><th className="th">Employee</th><th className="th w-2/5">Achieved against target</th><th className="th">Achieved</th><th className="th">Difference</th><th className="th">Days not submitted</th></tr></thead>
-        <tbody>{people.map((x) => <tr key={x.e.id}>
-          <td className="td"><button className="cursor-pointer font-medium text-brand underline-offset-2 hover:underline" onClick={() => onOpen(x.e.id)}>{x.e.name}</button></td>
-          <td className="td"><Meter logged={x.spent} target={x.target} max={max} /></td>
-          <td className="td">{pct(x.spent, x.target)}</td><td className="td whitespace-nowrap">{gap(x.spent, x.target)}</td>
-          <td className="td"><Missing days={x.missing} /></td>
-        </tr>)}</tbody></table></div>
+      <TeamHero {...{ state, people, title, onOpen, dates, today, project }} />
       <h2 className="mb-2 font-semibold">By project</h2>
       <div className="card"><table className="w-full">
         <thead><tr><th className="th">Project</th><th className="th w-2/5">Achieved against target</th><th className="th">Achieved</th><th className="th">Difference</th><th className="th">Who worked on it</th></tr></thead>
@@ -157,8 +148,8 @@ function Team({ people, work, output, title, onOpen }: { people: PersonRow[]; wo
   );
 }
 
-const Missing = ({ days }: { days: string[] }) => !days.length ? <span className="text-soft">None</span>
-  : <span className="font-medium text-red-700" title={days.map(nice).join("; ")}>{days.length > 2 ? `${days.length} days` : days.map(nice).join("; ")}</span>;
+export const Missing = ({ days }: { days: string[] }) => !days.length ? <span className="text-soft">None</span>
+  : <span className="font-medium text-bad" title={days.map(nice).join("; ")}>{days.length > 2 ? `${days.length} days` : days.map(nice).join("; ")}</span>;
 
 function Person({ state, e, rows, spent, target, spare, missing, dates, today, filtered, onEdit }: PersonRow & { state: State; dates: string[]; today: string; filtered: boolean; onEdit: Edit }) {
   const [log, setLog] = useState(false);
@@ -178,7 +169,7 @@ function Person({ state, e, rows, spent, target, spare, missing, dates, today, f
       </div>
       {!projects.length && <p className="card p-4 text-sm text-soft">No hours or targets in this period.</p>}
       <div className="space-y-4">{projects.map(({ p, rows }) => { const t = add(rows); return <section key={p.id} aria-label={p.name} className="card overflow-hidden">
-        <div className="grid grid-cols-[1fr_16rem_7rem] items-center gap-6 bg-gray-50 px-3 py-3">
+        <div className="grid grid-cols-[1fr_16rem_7rem] items-center gap-6 bg-wash px-3 py-3">
           <h2 className="font-semibold">{p.name}</h2><Meter logged={t.spent} target={t.target} max={max} /><p className="text-right text-sm">{gap(t.spent, t.target)}</p>
         </div>
         <table className="w-full table-fixed">
@@ -196,7 +187,7 @@ function Person({ state, e, rows, spent, target, spare, missing, dates, today, f
       <button className="btn mt-4" aria-expanded={log} onClick={() => setLog(!log)}>{log ? "Hide daily entries" : "Show daily entries"}</button>
       {log && <ul className="card mt-3 px-4">{shown.map((d) => { const day = state.days[key(e.id, d)]; return <li key={d} className="flex items-start gap-4 border-t border-line py-3 text-sm first:border-0">
         <span className="w-24 shrink-0 font-medium">{nice(d)}</span>
-        <span className="w-16 shrink-0">{!day?.submitted ? <span className="font-medium text-red-700">Missing</span> : day.type === "Working" ? h(hoursOn(d)) : day.type}</span>
+        <span className="w-16 shrink-0">{!day?.submitted ? <span className="font-medium text-bad">Missing</span> : day.type === "Working" ? h(hoursOn(d)) : day.type}</span>
         <div className="grow">{rows.map((r) => r.task).filter((a) => state.time[key(e.id, d, a.id)]).map((a) => { const k = key(e.id, d, a.id); return <p key={a.id}>{a.name} {h(state.time[k])}<span className="text-soft">{state.out[k] && `: ${outputText(state.out[k])}`}</span></p>; })}
           {day?.remarks && <p><span className="text-soft">Remarks:</span> {day.remarks}</p>}{day?.improve && <p><span className="text-soft">Improvement areas:</span> {day.improve}</p>}</div>
         <button className="btn" aria-label={`Edit ${e.name}, ${nice(d)}`} onClick={() => onEdit(e.id, d)}>Edit</button>
@@ -208,7 +199,7 @@ function Person({ state, e, rows, spent, target, spare, missing, dates, today, f
 /** What one task produced in the period. */
 function Outputs({ row: { spent, qty, notes } }: { row: TaskRow }) {
   const items = Object.entries(qty).sort((a, b) => b[1] - a[1]);
-  if (!items.length && !notes.length) return spent > 0 ? <span className="font-medium text-red-700">No output recorded</span> : <span className="text-soft">No hours yet</span>;
+  if (!items.length && !notes.length) return spent > 0 ? <span className="font-medium text-bad">No output recorded</span> : <span className="text-soft">No hours yet</span>;
   return <>
     {items.length > 0 && <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
       {items.map(([m, v]) => <Fragment key={m}><dt className="text-soft">{m}</dt><dd className="text-right font-medium">{v}</dd></Fragment>)}
