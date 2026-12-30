@@ -1,0 +1,95 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { addDays, addOutput, emptyDay, key, loggedOn, metricTotals, monday, monthDates, monthsFor, monthSummary, outputName, periodStats, seed, setSchedule, spreadWeek, sum, targetOn, tasksOn, taskSummary, teamOutputs, outputType, range, totals, weekday } from "./data.ts";
+const T = "2026-12-30"; // a Wednesday
+test("targets match the responsibilities sheet", () => {
+  const s = seed(T);
+  assert.deepEqual(s.employees.slice(0, 4).map((e) => targetOn(s, e.id, T)), [9.5, 7.5, 7, 6]);
+  assert.equal(weekday(T), 2); assert.equal(monday(T), "2026-12-28"); assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+});
+test("weekly totals equal the sum of days and leave out lunch", () => {
+  const s = seed(T), a = "2026-12-21", days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(a, i));
+  for (const e of s.employees) assert.equal(periodStats(s, e.id, a, days[6], T).logged, sum(days.map((d) => loggedOn(s, e.id, d))));
+  const before = loggedOn(s, "piyush", a); s.days[key("piyush", a)].lunch = 3; assert.equal(loggedOn(s, "piyush", a), before);
+});
+test("spreading a weekly total always adds back up", () => {
+  for (const t of [45, 40, 50.25, 7, 0]) assert.equal(sum(spreadWeek([8, 8, 8, 8, 8, 8, 0], t)), t);
+  assert.equal(spreadWeek([8, 8, 8, 8, 8, 0, 0], 40)[5], 0);
+  assert.equal(sum(spreadWeek([0, 0, 0, 0, 0, 0, 0], 30)), 30);
+});
+test("new working hours leave earlier dates alone", () => {
+  const s = setSchedule(seed(T), "karan", "2026-12-28", [8, 8, 8, 8, 8, 0, 0]);
+  assert.equal(targetOn(s, "karan", "2026-12-26"), 7); assert.equal(targetOn(s, "karan", "2026-12-28"), 8);
+  assert.equal(targetOn(s, "piyush", "2026-12-28"), 9.5);
+});
+test("leave expects no hours, unsubmitted days are missing", () => {
+  const s = seed(T); s.days[key("ronit", "2026-12-28")] = { ...emptyDay(), type: "Leave", submitted: true };
+  assert.equal(targetOn(s, "ronit", "2026-12-28"), 0);
+  assert.deepEqual(periodStats(s, "karan", "2026-12-28", T, T).missing, ["2026-12-29"]);
+});
+test("output belongs to tasks and adds up by project", () => {
+  const s = seed(T), dates = ["2026-12-28", "2026-12-29"];
+  for (const k of Object.keys(s.time)) { const o = s.out[k]; assert.ok(o.lines.length, k); }
+  const all = metricTotals(s, "ronit", dates)["Calls made"];
+  assert.ok(all > 0);
+  assert.equal(all, metricTotals(s, "ronit", dates, "pidilite")["Calls made"] + metricTotals(s, "ronit", dates, "sample")["Calls made"]);
+});
+test("a removed task stays visible only on days that hold its hours", () => {
+  const s = seed(T), a = s.activities.find((x) => x.emp === "ronit")!; a.removed = T;
+  assert.ok(tasksOn(s, "ronit", "2026-12-29").includes(a)); assert.ok(!tasksOn(s, "ronit", T).includes(a));
+});
+test("month summary covers the whole month and matches the days", () => {
+  const s = seed(T); // December 2026 has 27 days that are not Sundays
+  const rows = monthSummary(s, "ronit", "2026-12"), exec = rows.find((r) => r.task.id === "a6")!;
+  assert.equal(exec.target, 4.5 * 27);
+  assert.equal(sum(rows.map((r) => r.spent)), sum(monthDates("2026-12").map((d) => loggedOn(s, "ronit", d))));
+  assert.deepEqual(monthsFor(s, "ronit", T), ["2026-12", "2026-11"]);
+  s.days[key("ronit", "2026-12-31")] = { ...emptyDay(), type: "Leave", submitted: true };
+  assert.equal(monthSummary(s, "ronit", "2026-12").find((r) => r.task.id === "a6")!.target, 4.5 * 26);
+});
+test("changing a task target leaves the previous month alone", () => {
+  const s = seed(T), before = monthSummary(s, "ronit", "2026-11");
+  const t = setSchedule(s, "ronit", "2026-12-01", [8, 8, 8, 8, 8, 4, 0], { a6: 5 });
+  assert.deepEqual(monthSummary(t, "ronit", "2026-11"), before);
+  assert.equal(monthSummary(t, "ronit", "2026-12").find((r) => r.task.id === "a6")!.target, 5 * 23 + 2.5 * 4);
+});
+test("several outputs of one kind on a task add together", () => {
+  assert.deepEqual(totals([{ metric: "Videos closed", qty: 2, note: "Creator A" }, { metric: "Videos closed", qty: 1, note: "Creator B" },
+    { metric: "Calls made", qty: 14, note: "" }, { metric: "", qty: 0, note: "Waiting on brand" }]), { "Videos closed": 3, "Calls made": 14 });
+});
+test("new output names join the list once", () => {
+  let s = seed(T); const n = s.outputs.pidilite.length;
+  assert.equal(outputName(s.outputs.pidilite, "  calls   MADE "), "Calls made");
+  for (const typed of ["invoices  cleared", "Invoices Cleared"]) s = addOutput(s, "pidilite", outputName(s.outputs.pidilite, typed));
+  assert.equal(s.outputs.pidilite.length, n + 1); assert.ok(!s.outputs.design.includes("Invoices cleared")); assert.equal(s.outputs.pidilite.at(-1), "Invoices cleared"); assert.equal(outputName([], "  "), "");
+});
+test("design weekly hours match their sheet and carry into the month", () => {
+  const s = seed(T);
+  const week = (e: string) => sum(s.schedules.find((x) => x.emp === e)!.week);
+  assert.deepEqual(["nikhil", "nitish", "vansh", "rohan"].map(week), [52, 52, 52, 40]);
+  const reels = monthSummary(s, "nikhil", "2026-12").find((r) => r.task.name === "AI reels")!; // 18h a week is 3h a day
+  assert.ok(Math.abs(reels.target - 81) <= 0.75, String(reels.target));
+});
+test("departments keep separate outputs", () => {
+  const s = seed(T);
+  assert.ok(s.outputs.design.includes("Fevikwik AI reels") && !s.outputs.design.includes("Calls made"));
+  assert.ok(s.outputs.pidilite.includes("Calls made") && !s.outputs.pidilite.some((x) => x.includes("Fevikwik")));
+  assert.ok(s.outputs.tech.includes("Bugs fixed") && !s.outputs.tech.includes("Calls made"));
+});
+test("project targets and hours add up to each person's own totals", () => {
+  const s = seed(T), dates = range("2026-12-14", T);
+  for (const e of s.employees) {
+    const rows = taskSummary(s, e.id, dates, T), st = periodStats(s, e.id, dates[0], T, T);
+    assert.ok(Math.abs(sum(rows.map((r) => r.target)) - st.target) < 0.05, `${e.id} ${sum(rows.map((r) => r.target))} ${st.target}`);
+    assert.equal(sum(rows.map((r) => r.spent)), st.logged);
+  }
+});
+test("team output adds everyone up across brands, spellings and departments", () => {
+  const people = [
+    { id: "nikhil", rows: [{ qty: { "Feviseal AI reels": 3, "Fevikwik AI reels": 2, "Feviseal carousels": 1 } }] },
+    { id: "vansh", rows: [{ qty: { "Araldite AI reels": 7 } }] }, { id: "piyush", rows: [{ qty: { "ai reels": 3 } }] }];
+  const [reels, carousels] = teamOutputs(people);
+  assert.equal(reels.name, "AI reels"); assert.equal(reels.total, 15);
+  assert.deepEqual(reels.by, { nikhil: 5, vansh: 7, piyush: 3 }); assert.equal(carousels.total, 1);
+  assert.equal(outputType("Other posts/designs"), "Posts/designs"); assert.equal(outputType("Other reels"), "Other reels");
+});

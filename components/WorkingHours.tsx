@@ -1,0 +1,80 @@
+"use client";
+import { useState } from "react";
+import { addDays, DAYS, h, monday, nice, scheduleFor, setSchedule, spreadWeek, sum, taskTarget } from "@/lib/data";
+import type { ViewProps } from "./App";
+
+export default function WorkingHours(p: ViewProps & { onSaved: (m: string) => void }) {
+  const [emp, setEmp] = useState(p.state.employees[0].id);
+  return (
+    <>
+      <h1 className="text-xl font-semibold">Set working hours</h1>
+      <p className="mt-1 mb-4 max-w-2xl text-sm text-soft">Set the hours you expect from each person. To correct hours someone has logged, use Edit in Daily or Performance.</p>
+      <div className="mb-4 grid gap-2 sm:grid-cols-4">
+        {p.state.employees.map((e) => <button key={e.id} aria-pressed={e.id === emp} onClick={() => { if (e.id !== emp && p.leave()) { p.dirty.current = false; setEmp(e.id); p.onSaved(""); } }}
+          className={`cursor-pointer rounded-lg border p-3 text-left text-sm ${e.id === emp ? "border-brand bg-blue-50 ring-1 ring-brand" : "border-line bg-white hover:bg-gray-50"}`}>
+          <span className="block font-medium">{e.name}</span><span className="text-soft">{h(sum(scheduleFor(p.state, e.id, p.today).week))} a week</span>
+        </button>)}
+      </div>
+      <Editor key={emp} emp={emp} {...p} />
+    </>
+  );
+}
+
+function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { emp: string; onSaved: (m: string) => void }) {
+  const person = state.employees.find((e) => e.id === emp)!;
+  const acts = state.activities.filter((a) => a.emp === emp && !a.removed);
+  const start = scheduleFor(state, emp, today).week;
+  const [week, setWeek] = useState(start.map(String));
+  const [total, setTotal] = useState(String(sum(start)));
+  const [from, setFrom] = useState(monday(today));
+  const [split, setSplit] = useState<Record<string, string>>(() => Object.fromEntries(acts.map((a) => [a.id, String(sum([taskTarget(state, a, today)]))])));
+  const [error, setError] = useState("");
+  const touch = () => { dirty.current = true; setError(""); };
+  const n = (v: string) => (v.trim() ? Number(v) : 0);
+  const splitSum = sum(acts.map((a) => n(split[a.id]) || 0));
+  const usual = Math.max(...week.map((x) => n(x) || 0));
+  const history = state.schedules.filter((s) => s.emp === emp).sort((a, b) => b.from.localeCompare(a.from));
+  const later = history.filter((s) => s.from > from);
+
+  const setDay = (i: number, v: string) => { const w = week.map((x, j) => (j === i ? v : x)); setWeek(w); setTotal(String(sum(w.map((x) => n(x) || 0)))); touch(); };
+  const changeTotal = (v: string) => {
+    setTotal(v); touch(); const t = n(v);
+    if (v.trim() && Number.isFinite(t) && t >= 0 && t <= 168 && Number.isInteger(t * 4)) setWeek(spreadWeek(week.map((x) => n(x) || 0), t).map(String));
+  };
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    const w = week.map(n), sp = acts.map((a) => n(split[a.id]));
+    if ([...w, ...sp].some((x) => !Number.isFinite(x) || x < 0 || x > 24)) return setError("Each day and task must be a number from 0 to 24.");
+    if (!Number.isFinite(n(total)) || sum(w) !== n(total)) return setError("The weekly total must be up to 168 hours, in steps of 0.25.");
+    if (!from) return setError("Choose the date these hours start.");
+    setState((s) => setSchedule(s, emp, from, w, Object.fromEntries(acts.map((a, i) => [a.id, sp[i]]))));
+    dirty.current = false; onSaved(`Saved ${person.name}'s working hours: ${h(sum(w))} a week from ${nice(from)}.`);
+  };
+  return (
+    <form onSubmit={save} noValidate className="card p-4">
+      <h2 className="font-semibold">{person.name}</h2>
+      <fieldset className="mt-3"><legend className="text-sm text-soft">Hours for each day, without lunch</legend>
+        <div className="mt-2 grid grid-cols-4 gap-3 sm:grid-cols-8">
+          {DAYS.map((d, i) => <label key={d} className="text-sm">{d}<input className="field mt-1" inputMode="decimal" value={week[i]} onChange={(e) => setDay(i, e.target.value)} /></label>)}
+          <label className="text-sm font-semibold">Week<input className="field mt-1 !border-brand font-semibold" inputMode="decimal" value={total} onChange={(e) => changeTotal(e.target.value)} /></label>
+        </div>
+      </fieldset>
+      <p className="mt-2 text-xs text-soft">Change a day and the week adds up. Change the week and it spreads across the working days.</p>
+      <label className="mt-4 block text-sm">Starts from<input type="date" className="field mt-1 block !w-auto" value={from} min={addDays(today, -366)} onChange={(e) => { setFrom(e.target.value); touch(); }} /></label>
+      <p className="mt-1 text-xs text-soft">Earlier dates keep their old hours.{later.length > 0 && ` This replaces the hours set from ${later.map((s) => nice(s.from)).join(", ")}.`}</p>
+      <fieldset className="mt-6"><legend className="text-sm text-soft">Target hours for each task, on a full day</legend>
+        <div className="mt-2 grid gap-x-8 gap-y-2 md:grid-cols-2">
+          {acts.map((a) => <label key={a.id} className="flex items-center justify-between gap-3 text-sm">
+            <span>{a.name}<span className="block text-xs text-soft">{state.projects.find((x) => x.id === a.project)!.name}</span></span>
+            <input className="field !w-24 text-right" inputMode="decimal" value={split[a.id]} onChange={(e) => { setSplit({ ...split, [a.id]: e.target.value }); touch(); }} />
+          </label>)}
+        </div>
+        <p className="mt-2 text-sm">{splitSum === usual ? `Tasks add up to ${h(splitSum)}, a full day.` : `Tasks add up to ${h(splitSum)}, but the longest day is ${h(usual)}. You can still save.`}</p>
+      </fieldset>
+      {error && <p role="alert" className="mt-4 text-sm font-medium text-red-700">{error}</p>}
+      <button className="btn btn-main mt-4">Save working hours</button>
+      {history.length > 1 && <div className="mt-6 border-t border-line pt-4 text-sm"><h3 className="font-medium">Hours history</h3>
+        <ul className="mt-1 text-soft">{history.map((s) => <li key={s.from}>From {nice(s.from)}: {h(sum(s.week))} a week</li>)}</ul></div>}
+    </form>
+  );
+}
