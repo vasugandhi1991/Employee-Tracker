@@ -2,7 +2,8 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { addDays, h, key, monday, monthDates, monthOf, nameKey, nice, outputType, periodStats, range, sum, taskSummary, teamOutputs, type Employee, type State, type TaskRow } from "@/lib/data";
 import { Meter, outputText } from "./Director";
-import { TeamHero } from "./DesignHero";
+import TeamOverview from "./TeamOverview";
+import { Avatar, Banner, OutputList, ProjectTag } from "./ui";
 
 export const pct = (a = 0, b = 0) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "–");
 export const gap = (spent: number, target: number) => { const d = sum([spent, -target]); return target <= 0 ? "No target" : Math.abs(d) < 0.05 ? "On target" : `${h(Math.abs(d))} ${d > 0 ? "over" : "under"}`; };
@@ -74,12 +75,10 @@ export default function Performance({ state, today, onEdit, deptFilter }: { stat
         <button className="btn ml-auto" disabled={!valid} onClick={download}>Download for Excel</button>
       </div>
       {!valid ? <p role="alert" className="text-sm font-medium text-bad">Choose a start date before the end date, no later than today and within the past year.</p> :
-        <div className="people-grid grid grid-cols-[14rem_1fr] items-start gap-6">
-          <nav aria-label="Employees" className="people-list card overflow-hidden">
-            {[{ id: "", name: work || output ? "Team total" : "Team overview", sub: `${people.length} ${people.length === 1 ? "person" : "people"}` }, ...people.map((x) => ({ id: x.e.id, name: x.e.name, sub: `${h(x.spent)} of ${h(x.target)}` }))].map((x) =>
-              <button key={x.id} aria-current={x.id === (one?.e.id ?? "") ? "true" : undefined} onClick={() => setWho(x.id)}
-                className={`block w-full cursor-pointer border-b border-line px-4 py-3 text-left text-sm last:border-0 ${x.id === (one?.e.id ?? "") ? "bg-tint text-brand" : "hover:bg-wash"}`}>
-                <span className="block font-medium">{x.name}</span><span className="text-soft">{x.sub}</span></button>)}
+        <div>
+          <nav aria-label="Employees" className="mb-6 flex flex-wrap gap-2">
+            {[{ id: "", name: work || output ? "Team total" : "Team overview" }, ...people.map((x) => ({ id: x.e.id, name: x.e.name }))].map((x) =>
+              <button key={x.id} aria-current={x.id === (one?.e.id ?? "") ? "true" : undefined} onClick={() => setWho(x.id)} className="pill">{x.name}</button>)}
           </nav>
           <div className="min-w-0">{one
             ? <Person key={one.e.id} {...one} state={state} dates={dates} today={today} filtered={!!(project || work || output)} onEdit={onEdit} />
@@ -98,12 +97,12 @@ function Overview({ state, people, title, onOpen, dates, today, project }: { sta
   const pmax = Math.max(1, ...byProject.flatMap((x) => [x.spent, x.target]));
   return (
     <>
-      <TeamHero {...{ state, people, title, onOpen, dates, today, project }} />
+      <TeamOverview {...{ state, people, title, onOpen, dates, today, project }} />
       <h2 className="mb-2 font-semibold">By project</h2>
       <div className="card"><table className="w-full">
         <thead><tr><th className="th">Project</th><th className="th w-2/5">Achieved against target</th><th className="th">Achieved</th><th className="th">Difference</th><th className="th">Who worked on it</th></tr></thead>
         <tbody>{byProject.map((x) => <tr key={x.p.id}>
-          <td className="td font-medium">{x.p.name}</td><td className="td"><Meter logged={x.spent} target={x.target} max={pmax} /></td>
+          <td className="td"><ProjectTag state={state} id={x.p.id} /></td><td className="td"><Meter logged={x.spent} target={x.target} max={pmax} /></td>
           <td className="td">{pct(x.spent, x.target)}</td><td className="td whitespace-nowrap">{gap(x.spent, x.target)}</td>
           <td className="td text-soft">{x.who.map((w) => w.e.name).join(", ") || "No one yet"}</td>
         </tr>)}</tbody></table></div>
@@ -118,13 +117,7 @@ function Team({ people, work, output, title, onOpen }: { people: PersonRow[]; wo
   const cells = (by: Record<string, number>) => people.map((x) => <td key={x.e.id} className="td text-right">{by[x.e.id] ?? <span className="text-soft">–</span>}</td>);
   return (
     <>
-      <div className="mb-4 flex items-start justify-between gap-6">
-        <div><h1 className="text-xl font-semibold">{name}</h1><p className="mt-1 text-sm text-soft">{output && work ? `From ${work}. ` : ""}{title}</p></div>
-        <dl className="flex gap-8 text-sm">
-          {[...(output ? [["Team total", made[0]?.total ?? 0]] : []), ["People", people.length], [output ? "Time on these tasks" : "Team time", h(t.spent)], ["Target", h(t.target)], ["Difference", gap(t.spent, t.target)]].map(([k, v]) =>
-            <div key={k}><dt className="text-soft">{k}</dt><dd className="text-lg font-semibold whitespace-nowrap">{v}</dd></div>)}
-        </dl>
-      </div>
+      <Banner title={name ?? ""} sub={`${output && work ? `From ${work}. ` : ""}${title}`} stats={[...(output ? [["Team total", made[0]?.total ?? 0] as [string, number]] : []), ["People", people.length], [output ? "Time on these tasks" : "Team time", h(t.spent)], ["Target", h(t.target)], ["Difference", gap(t.spent, t.target)]]} />
       {!people.length ? <p className="card p-4 text-sm text-soft">No one recorded {name} in this period.</p> : <>
         <h2 className="mb-2 font-semibold">Output</h2>
         {!made.length ? <p className="card p-4 text-sm text-soft">No output quantities recorded in this period.</p> :
@@ -159,18 +152,13 @@ function Person({ state, e, rows, spent, target, spare, missing, dates, today, f
   const shown = [...dates].reverse().filter((d) => (state.days[key(e.id, d)]?.submitted && (!filtered || hoursOn(d) > 0)) || missing.includes(d));
   return (
     <>
-      <div className="mb-4 flex items-start justify-between gap-6">
-        <div><h1 className="text-xl font-semibold">{e.name}</h1>
-          <p className="mt-1 text-sm text-soft">{state.depts.find((d) => d.id === e.dept)!.name} department</p></div>
-        <dl className="flex gap-8 text-sm">
-          {[["Target", h(target)], ["Achieved", `${h(spent)} (${pct(spent, target)})`], ["Difference", gap(spent, target)]].map(([k, v]) => <div key={k}><dt className="text-soft">{k}</dt><dd className="text-lg font-semibold">{v}</dd></div>)}
-          <div><dt className="text-soft">Days not submitted</dt><dd className="mt-1"><Missing days={missing} /></dd></div>
-        </dl>
-      </div>
+      <Banner lead={<Avatar name={e.name} dept={e.dept} />} title={e.name} sub={`${state.depts.find((d) => d.id === e.dept)!.name} department`}
+        stats={[["Target", h(target)], ["Achieved", h(spent)], ["Of target", pct(spent, target)], ["Difference", gap(spent, target)], ["Days not submitted", missing.length || "None"]]} />
+      {missing.length > 0 && <p className="mb-4 text-sm">Not submitted: <Missing days={missing} /></p>}
       {!projects.length && <p className="card p-4 text-sm text-soft">No hours or targets in this period.</p>}
       <div className="space-y-4">{projects.map(({ p, rows }) => { const t = add(rows); return <section key={p.id} aria-label={p.name} className="card overflow-hidden">
         <div className="grid grid-cols-[1fr_16rem_7rem] items-center gap-6 bg-wash px-3 py-3">
-          <h2 className="font-semibold">{p.name}</h2><Meter logged={t.spent} target={t.target} max={max} /><p className="text-right text-sm">{gap(t.spent, t.target)}</p>
+          <h2><ProjectTag state={state} id={p.id} /></h2><Meter logged={t.spent} target={t.target} max={max} /><p className="text-right text-sm">{gap(t.spent, t.target)}</p>
         </div>
         <table className="w-full table-fixed">
           <thead><tr><th className="th w-[24%]">Input</th><th className="th w-[10%] !text-right">Target</th><th className="th w-[11%] !text-right">Achieved</th><th className="th w-[15%] !text-right">Difference</th><th className="th !pl-8">Output</th></tr></thead>
@@ -188,7 +176,7 @@ function Person({ state, e, rows, spent, target, spare, missing, dates, today, f
       {log && <ul className="card mt-3 px-4">{shown.map((d) => { const day = state.days[key(e.id, d)]; return <li key={d} className="flex items-start gap-4 border-t border-line py-3 text-sm first:border-0">
         <span className="w-24 shrink-0 font-medium">{nice(d)}</span>
         <span className="w-16 shrink-0">{!day?.submitted ? <span className="font-medium text-bad">Missing</span> : day.type === "Working" ? h(hoursOn(d)) : day.type}</span>
-        <div className="grow">{rows.map((r) => r.task).filter((a) => state.time[key(e.id, d, a.id)]).map((a) => { const k = key(e.id, d, a.id); return <p key={a.id}>{a.name} {h(state.time[k])}<span className="text-soft">{state.out[k] && `: ${outputText(state.out[k])}`}</span></p>; })}
+        <div className="grow">{rows.map((r) => r.task).filter((a) => state.time[key(e.id, d, a.id)]).map((a) => { const k = key(e.id, d, a.id); return <div key={a.id} className="mb-1.5 grid grid-cols-[13rem_3.5rem_1fr] gap-3"><span>{a.name}</span><span className="text-right font-medium">{h(state.time[k])}</span><OutputList out={state.out[k]} /></div>; })}
           {day?.remarks && <p><span className="text-soft">Remarks:</span> {day.remarks}</p>}{day?.improve && <p><span className="text-soft">Improvement areas:</span> {day.improve}</p>}</div>
         <button className="btn" aria-label={`Edit ${e.name}, ${nice(d)}`} onClick={() => onEdit(e.id, d)}>Edit</button>
       </li>; })}</ul>}

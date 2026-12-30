@@ -1,15 +1,16 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { addDays, emptyDay, h, key, lineText, loggedOn, nice, targetOn, type Output, type State } from "@/lib/data";
 import type { ViewProps } from "./App";
 import EntryForm from "./EntryForm";
 import Performance from "./Performance";
+import { Avatar, Banner, Chip, Nav, OutputList, ProjectTag } from "./ui";
 import WorkingHours from "./WorkingHours";
 
-const TABS = ["Performance", "Daily", "Working hours"] as const;
+const TABS = [["Performance", "Performance"], ["Daily", "Daily"], ["Working hours", "Working hours"]] as const;
 export default function Director({ dept, setDept, ...p }: ViewProps & { dept: string; setDept: (d: string) => void }) {
   const shown = dept ? { ...p.state, employees: p.state.employees.filter((e) => e.dept === dept) } : p.state;
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Performance");
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>("Performance");
   const [edit, setEdit] = useState<{ emp: string; date: string } | null>(null);
   const [msg, setMsg] = useState("");
   const deptFilter = <label className="text-xs text-soft">Department
@@ -18,22 +19,17 @@ export default function Director({ dept, setDept, ...p }: ViewProps & { dept: st
     </select></label>;
   return (
     <>
-      <nav className="tabs mb-6 flex gap-1 border-b border-line" aria-label="Admin sections">
-        {TABS.map((t) => <button key={t} aria-current={t === tab ? "page" : undefined}
-          onClick={() => { if (p.leave()) { p.dirty.current = false; setTab(t); setMsg(""); } }}
-          className={`-mb-px min-h-11 cursor-pointer border-b-2 px-4 text-sm font-medium ${t === tab ? "border-brand text-brand" : "border-transparent text-soft hover:text-ink"}`}>{t}</button>)}
-      </nav>
+      <Nav label="Admin sections" items={TABS} current={tab} onPick={(t) => { if (p.leave()) { p.dirty.current = false; setTab(t); setMsg(""); } }} />
       <p role="status" className="mb-4 text-sm font-medium text-good empty:hidden">{msg}</p>
-      {tab !== "Performance" && <div className="mb-6 w-44">{deptFilter}</div>}
-      {tab === "Daily" && <Daily state={shown} today={p.today} onEdit={(emp, date) => { setMsg(""); setEdit({ emp, date }); }} />}
+      {tab === "Daily" && <Daily deptFilter={deptFilter} state={shown} today={p.today} onEdit={(emp, date) => { setMsg(""); setEdit({ emp, date }); }} />}
       {tab === "Performance" && <Performance deptFilter={deptFilter} state={shown} today={p.today} onEdit={(emp, date) => { setMsg(""); setEdit({ emp, date }); }} />}
-      {tab === "Working hours" && <WorkingHours key={dept} {...p} state={shown} onSaved={setMsg} />}
+      {tab === "Working hours" && <WorkingHours key={dept} deptFilter={deptFilter} {...p} state={shown} onSaved={setMsg} />}
       {edit && <DayDialog {...p} {...edit} onClose={() => { p.dirty.current = false; setEdit(null); }} onSaved={(m) => { setMsg(m); setEdit(null); }} />}
     </>
   );
 }
 
-function Daily({ state, today, onEdit }: { state: State; today: string; onEdit: (e: string, d: string) => void }) {
+function Daily({ state, today, onEdit, deptFilter }: { deptFilter: ReactNode; state: State; today: string; onEdit: (e: string, d: string) => void }) {
   const [date, setDate] = useState(today);
   const rows = state.employees.map((e) => {
     const day = state.days[key(e.id, date)], target = targetOn(state, e.id, date), logged = loggedOn(state, e.id, date);
@@ -44,23 +40,20 @@ function Daily({ state, today, onEdit }: { state: State; today: string; onEdit: 
   const max = Math.max(1, ...rows.flatMap((r) => [r.target, r.logged]));
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">{date === today ? "Today, " : ""}{nice(date)}</h1>
-          <p className="mt-1 text-sm text-soft">{due.length === 0 ? "No one is due to work." : pending.length ? `${due.length - pending.length} of ${due.length} submitted. Waiting for ${new Intl.ListFormat("en-GB").format(pending.map((r) => r.e.name))}.` : `All ${due.length} submitted.`}</p>
-        </div>
-        <div className="flex items-center gap-2">
+      <Banner title={`${date === today ? "Today, " : ""}${nice(date)}`} sub={due.length === 0 ? "No one is due to work." : pending.length ? `${due.length - pending.length} of ${due.length} submitted. Waiting for ${new Intl.ListFormat("en-GB").format(pending.map((r) => r.e.name))}.` : `All ${due.length} submitted.`}>
+        <div className="flex shrink-0 items-end gap-2">
+          {deptFilter}
           <button className="btn !px-3" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>←</button>
           <input type="date" aria-label="Date" className="field !w-auto" value={date} max={today} onChange={(e) => e.target.value && e.target.value <= today && setDate(e.target.value)} />
           <button className="btn !px-3" aria-label="Next day" disabled={date >= today} onClick={() => setDate(addDays(date, 1))}>→</button>
         </div>
-      </div>
+      </Banner>
       <div className="space-y-3">
         {rows.map(({ e, day, target, logged, status }) => (
-          <section key={e.id} className="card grid gap-4 p-4 md:grid-cols-[13rem_1fr_auto]" aria-label={e.name}>
+          <section key={e.id} className="card grid gap-4 p-4 grid-cols-[13rem_1fr_auto]" aria-label={e.name}>
             <div>
-              <h2 className="font-semibold">{e.name}</h2>
-              <p className={`text-sm ${status === "Missing" ? "font-medium text-bad" : "text-soft"}`}>{status}</p>
+              <div className="flex items-center gap-3"><Avatar name={e.name} dept={e.dept} /><div><h2 className="leading-tight">{e.name}</h2>
+              <p className="mt-0.5"><Chip kind={status === "Submitted" ? "good" : status === "Missing" || status === "Not yet" ? "low" : "none"}>{status}</Chip></p></div></div>
               <div className="mt-3"><Meter logged={logged} target={target} max={max} /></div>
             </div>
             <div className="space-y-3 text-sm">
@@ -68,10 +61,11 @@ function Daily({ state, today, onEdit }: { state: State; today: string; onEdit: 
                 const acts = state.activities.filter((a) => a.emp === e.id && a.project === p.id && state.time[key(e.id, date, a.id)]);
                 if (!acts.length) return null;
                 return <div key={p.id}>
-                  <p><strong className="font-medium">{p.name}</strong> {h(loggedOn(state, e.id, date, p.id))}</p>
-                  {acts.map((a) => { const o = state.out[key(e.id, date, a.id)]; return <p key={a.id} className="text-soft"><span className="text-ink">{a.name} {h(state.time[key(e.id, date, a.id)])}</span>{o && `: ${outputText(o)}`}</p>; })}
+                  <p className="mb-1 flex items-center gap-2"><ProjectTag state={state} id={p.id} /><strong className="font-medium">{h(loggedOn(state, e.id, date, p.id))}</strong></p>
+                  {acts.map((a) => <div key={a.id} className="grid grid-cols-[13rem_3.5rem_1fr] gap-3 border-t border-line py-1.5"><span>{a.name}</span><span className="text-right font-medium">{h(state.time[key(e.id, date, a.id)])}</span><OutputList out={state.out[key(e.id, date, a.id)]} /></div>)}
                 </div>;
               })}
+              {!day?.submitted && <p className="text-soft">{status === "Day off" ? "Not due to work." : "Nothing submitted for this day."}</p>}
               {day?.remarks && <p><span className="text-soft">Remarks:</span> {day.remarks}</p>}
               {day?.improve && <p><span className="text-soft">Improvement areas:</span> {day.improve}</p>}
             </div>

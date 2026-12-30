@@ -1,18 +1,18 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { addDays, DAYS, h, monday, nice, scheduleFor, setSchedule, spreadWeek, sum, taskTarget } from "@/lib/data";
 import type { ViewProps } from "./App";
+import { Avatar, Banner, ProjectTag } from "./ui";
 
-export default function WorkingHours(p: ViewProps & { onSaved: (m: string) => void }) {
+export default function WorkingHours(p: ViewProps & { deptFilter: ReactNode; onSaved: (m: string) => void }) {
   const [emp, setEmp] = useState(p.state.employees[0].id);
   return (
     <>
-      <h1 className="text-xl font-semibold">Set working hours</h1>
-      <p className="mt-1 mb-4 max-w-2xl text-sm text-soft">Set the hours you expect from each person. To correct hours someone has logged, use Edit in Daily or Performance.</p>
+      <Banner title="Set working hours" sub="Set the hours you expect from each person. To correct hours already logged, use Edit in Daily or Performance.">{p.deptFilter}</Banner>
       <div className="mb-4 grid gap-2 sm:grid-cols-4">
         {p.state.employees.map((e) => <button key={e.id} aria-pressed={e.id === emp} onClick={() => { if (e.id !== emp && p.leave()) { p.dirty.current = false; setEmp(e.id); p.onSaved(""); } }}
-          className={`pick cursor-pointer rounded-lg border p-3 text-left text-sm ${e.id === emp ? "border-brand bg-tint ring-1 ring-brand" : "border-line bg-panel hover:bg-wash"}`}>
-          <span className="block font-medium">{e.name}</span><span className="text-soft">{h(sum(scheduleFor(p.state, e.id, p.today).week))} a week</span>
+          className={`pick flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left text-sm ${e.id === emp ? "border-brand bg-tint ring-1 ring-brand" : "border-line bg-panel hover:bg-wash"}`}>
+          <Avatar name={e.name} dept={e.dept} /><span><span className="block font-medium">{e.name}</span><span className="text-soft">{h(sum(scheduleFor(p.state, e.id, p.today).week))} a week</span></span>
         </button>)}
       </div>
       <Editor key={emp} emp={emp} {...p} />
@@ -65,7 +65,7 @@ function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { e
       <fieldset className="mt-6"><legend className="text-sm text-soft">Target hours for each task, on a full day</legend>
         <div className="mt-2 grid gap-x-8 gap-y-2 md:grid-cols-2">
           {acts.map((a) => <label key={a.id} className="flex items-center justify-between gap-3 text-sm">
-            <span>{a.name}<span className="block text-xs text-soft">{state.projects.find((x) => x.id === a.project)!.name}</span></span>
+            <span className="flex items-center gap-2">{a.name}<ProjectTag state={state} id={a.project} /></span>
             <input className="field !w-24 text-right" inputMode="decimal" value={split[a.id]} onChange={(e) => { setSplit({ ...split, [a.id]: e.target.value }); touch(); }} />
           </label>)}
         </div>

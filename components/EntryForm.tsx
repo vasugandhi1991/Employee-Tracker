@@ -3,6 +3,7 @@ import { useState } from "react";
 import { addDays, emptyDay, h, iso, key, loggedOn, addOutput, outputName, nice, scheduleFor, monthOf, monthSummary, sum, tasksOn, taskTarget, totals, weekday, type Activity, type Day, type DayType } from "@/lib/data";
 import type { ViewProps } from "./App";
 import TaskDialog from "./TaskDialog";
+import { ProjectTag, toneOf } from "./ui";
 
 type Props = Omit<ViewProps, "leave" | "today"> & { emp: string; date: string; locked?: boolean; director?: boolean; onSaved: (msg: string) => void };
 type Draft = { items: { metric: string; qty: string }[]; note: string };
@@ -17,7 +18,6 @@ export default function EntryForm({ state, setState, emp, date, locked, director
   const tasks = tasksOn(state, emp, date);
   const outputs = state.outputs[person.dept]; // this department's reference list
   const projectName = (a: Activity) => state.projects.find((p) => p.id === a.project)!.name;
-  const tone = (a: Activity) => state.projects.findIndex((p) => p.id === a.project) % 6; // each project keeps its colour
   const saved: Day = state.days[key(emp, date)] ?? emptyDay();
   const [step, setStep] = useState<"input" | "output">("input");
   const [day, setDay] = useState({ ...saved, lunch: String(saved.lunch) });
@@ -122,35 +122,35 @@ export default function EntryForm({ state, setState, emp, date, locked, director
         <fieldset disabled={locked}>
           {(!working || step === "input") && <>
             <div className="mb-4 flex items-end gap-4">
-              <label className="text-sm">Day type<select className="field mt-1" value={day.type} onChange={(e) => { setDay({ ...day, type: e.target.value as DayType }); touch(); }}><option>Working</option><option>Leave</option><option>Holiday</option></select></label>
-              {working && <label className="text-sm">Lunch (not counted)<input className="field mt-1" inputMode="decimal" value={day.lunch} onChange={(e) => { setDay({ ...day, lunch: e.target.value }); touch(); }} /></label>}
+              <label className="w-40 text-sm">Day type<select className="field mt-1" value={day.type} onChange={(e) => { setDay({ ...day, type: e.target.value as DayType }); touch(); }}><option>Working</option><option>Leave</option><option>Holiday</option></select></label>
+              {working && <label className="w-40 text-sm">Lunch (not counted)<input className="field mt-1" inputMode="decimal" value={day.lunch} onChange={(e) => { setDay({ ...day, lunch: e.target.value }); touch(); }} /></label>}
               {working && !locked && <div className="ml-auto flex gap-2">
                 <button type="button" className="btn" onClick={copyLast}>Copy last working day</button>
                 {!director && <button type="button" className="btn" onClick={() => setEditing("new")}>Add task</button>}
               </div>}
             </div>
             {working && <div className="card"><table className="w-full">
-              <thead><tr><th className="th">Task</th><th className="th">Project</th><th className="th !text-right">Target hours</th><th className="th !text-right">{date === today() ? "Your hours today" : "Your hours"}</th><th className="th !text-right">Month so far</th>{!director && !locked && <th className="th"><span className="sr-only">Edit</span></th>}</tr></thead>
+              <thead><tr><th className="th">Task</th><th className="th">Project</th><th className="th !text-right">Target hours</th><th className="th !text-right">{director ? "Hours" : date === today() ? "Your hours today" : "Your hours"}</th><th className="th !text-right">Month so far</th>{!director && !locked && <th className="th"><span className="sr-only">Edit</span></th>}</tr></thead>
               <tbody>{tasks.map((a) => <tr key={a.id} className={error?.task === a.id ? "bg-badtint" : ""}>
                 <td className="td !align-middle font-medium">{a.name}</td>
-                <td className="td !align-middle text-soft"><span className="proj" data-tone={tone(a)}>{projectName(a)}</span></td>
+                <td className="td !align-middle text-soft"><ProjectTag state={state} id={a.project} /></td>
                 <td className="td text-right !align-middle">{taskTarget(state, a, date) ? h(taskTarget(state, a, date)) : <span className="text-soft">Not set</span>}</td>
                 <td className="td w-36"><input className="field text-right" inputMode="decimal" placeholder="0" aria-label={`${a.name}, ${projectName(a)}, your hours`} value={hours[a.id] ?? ""} onChange={(e) => { setHours({ ...hours, [a.id]: e.target.value }); touch(); }} /></td>
                 <td className="td text-right whitespace-nowrap !align-middle">{monthCell(a)}</td>
-                {!director && !locked && <td className="td w-24 text-right"><button type="button" className="btn" aria-label={`Edit task ${a.name}, ${projectName(a)}`} onClick={() => setEditing(a)}>Edit</button></td>}
+                {!director && !locked && <td className="td w-24 text-right"><button type="button" className="btn btn-quiet" aria-label={`Edit task ${a.name}, ${projectName(a)}`} onClick={() => setEditing(a)}>Edit</button></td>}
               </tr>)}
               {!tasks.length && <tr><td colSpan={6} className="td text-soft">No tasks yet. Add your first task to log hours.</td></tr>}
               </tbody>
             </table></div>}
           </>}
           {working && step === "output" && <div className="space-y-3">
-            {worked.map((a) => <section key={a.id} aria-label={`${a.name}, ${projectName(a)}`} className={`card grid grid-cols-[15rem_1fr] gap-6 p-4 ${error?.task === a.id ? "!border-bad" : ""}`}>
-              <div className="out-side" data-tone={tone(a)}><h3 className="font-semibold">{a.name}</h3><p className="text-sm text-soft">{projectName(a)}</p><p className="mt-2 text-sm"><strong>{h(num(hours[a.id]))}</strong> spent</p></div>
+            {worked.map((a) => <section key={a.id} aria-label={`${a.name}, ${projectName(a)}`} className={`card grid grid-cols-[12rem_1fr] gap-5 p-4 ${error?.task === a.id ? "!border-bad" : ""}`}>
+              <div className="out-side" data-tone={toneOf(state, a.project)}><h3 className="font-semibold">{a.name}</h3><p className="text-sm text-soft">{projectName(a)}</p><p className="mt-2 text-sm"><strong>{h(num(hours[a.id]))}</strong> spent</p></div>
               <div>
                 <div className="grid grid-cols-3 gap-x-4 gap-y-3">
                   {draft(a).items.map((x) => { const at = `${a.name}, ${projectName(a)}, ${x.metric}`; return <div key={x.metric}>
                     <div className="flex items-center justify-between gap-2 text-sm"><label htmlFor={`qty-${a.id}-${x.metric}`}>{x.metric}</label>
-                      <button type="button" title="Remove from this task" aria-label={`Remove ${at}`} className="size-6 shrink-0 cursor-pointer rounded text-soft hover:bg-track hover:text-ink" onClick={() => removeFrom(a, x.metric)}>×</button></div>
+                      <button type="button" title="Remove from this task" aria-label={`Remove ${at}`} className="size-7 shrink-0 cursor-pointer rounded text-base text-soft hover:bg-track hover:text-ink" onClick={() => removeFrom(a, x.metric)}>×</button></div>
                     <input id={`qty-${a.id}-${x.metric}`} className="field mt-1" inputMode="numeric" placeholder="0" aria-label={at} value={x.qty} onChange={(e) => change(a, { items: draft(a).items.map((y) => (y.metric === x.metric ? { ...y, qty: e.target.value } : y)) })} />
                   </div>; })}
                 </div>
