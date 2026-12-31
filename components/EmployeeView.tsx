@@ -4,13 +4,14 @@ import { dayOpen } from "@/lib/access";
 import { addDays, h, key, loggedOn, monday, nice, periodStats, planFor, sum, targetOn } from "@/lib/data";
 import type { ViewProps } from "./App";
 import EntryForm from "./EntryForm";
-import MonthSummary from "./MonthSummary";
+import EmployeeSummary from "./EmployeeSummary";
+import Punch from "./Punch";
 import { Banner, Nav, Toast } from "./ui";
 
 export default function EmployeeView({ emp, ...p }: ViewProps & { emp: string }) {
   const { state, today } = p;
   const [date, setDate] = useState(today);
-  const [tab, setTab] = useState<"day" | "month">("day");
+  const [tab, setTab] = useState<"day" | "summary">("day");
   const [msg, setMsg] = useState("");
   const person = state.employees.find((e) => e.id === emp)!;
   const week = periodStats(state, emp, monday(today), today, today);
@@ -19,16 +20,17 @@ export default function EmployeeView({ emp, ...p }: ViewProps & { emp: string })
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   return (
     <div className="mx-auto max-w-5xl">
-      <Nav label="Your views" items={[["day", "Log my day"], ["month", "Monthly summary"]]} current={tab} onPick={(id) => { if (id !== tab && p.leave()) { p.dirty.current = false; setTab(id); setMsg(""); } }} />
-      {tab === "month" ? <MonthSummary state={state} emp={emp} today={today} /> : <>
+      <Nav label="Your views" items={[["day", "Log my day"], ["summary", "My summary"]]} current={tab} onPick={(id) => { if (id !== tab && p.leave()) { p.dirty.current = false; setTab(id); setMsg(""); } }} />
+      {tab === "summary" ? <EmployeeSummary state={state} emp={emp} today={today} /> : <>
       <Banner title={`Hi ${person.name}, log your day`} sub={`This week so far: ${h(week.logged)} logged. Your weekly hours are ${h(weekly)}.`}>
         {weekly > 0 && <div className="w-full sm:w-64" aria-hidden><p className="num text-3xl sm:text-right font-medium tracking-tight">{Math.round((week.logged / weekly) * 100)}% <span className="text-sm tracking-normal">of your week</span></p>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/60"><div className="grow h-full origin-left rounded-full bg-ink" style={{ width: `${Math.min(100, (week.logged / weekly) * 100)}%` }} /></div></div>}
       </Banner>
+      <Punch state={state} emp={emp} today={today} save={p.save} onSaved={setMsg} />
       <div className="grid grid-cols-7 gap-1 sm:gap-2">
         {days.map((d) => {
           const day = state.days[key(emp, d)];
-          const text = day?.submitted ? (day.type === "Working" ? h(loggedOn(state, emp, d)) : day.type) : targetOn(state, emp, d) === 0 ? "Off" : d === today ? "To do" : "Missing";
+          const text = day?.submitted ? (day.type !== "Leave" ? h(loggedOn(state, emp, d)) : day.type) : targetOn(state, emp, d) === 0 ? "Off" : d === today ? "To do" : "Missing";
           const goal = targetOn(state, emp, d), done = loggedOn(state, emp, d);
           return <button key={d} aria-label={`${d === today ? "Today" : nice(d)}, ${text}`} data-state={day?.submitted ? "done" : text} aria-pressed={d === date} onClick={() => { if (d !== date && p.leave()) { p.dirty.current = false; setDate(d); setMsg(""); } }}
             className="pick day num">
@@ -42,7 +44,7 @@ export default function EmployeeView({ emp, ...p }: ViewProps & { emp: string })
       <div key={date} className="fade">
       <h2 className="mt-6 mb-3 !text-xl">{nice(date)}</h2>
       {locked && <p className="mb-3 rounded-lg bg-note p-3 text-sm">This day is locked. You can edit {["today", "today and yesterday"][state.settings.editDays] ?? `today and the ${state.settings.editDays} days before`}. Ask your admin to unlock it.</p>}
-      <EntryForm key={date} state={state} setState={p.setState} dirty={p.dirty} emp={emp} date={date} locked={locked} onSaved={setMsg} />
+      <EntryForm key={date} state={state} save={p.save} dirty={p.dirty} emp={emp} date={date} locked={locked} onSaved={setMsg} />
       </div></>}
     </div>
   );

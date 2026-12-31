@@ -8,9 +8,11 @@ export type Project = { id: string; name: string; depts: string[]; /** Date it w
 export type Activity = { id: string; emp: string; project: string; name: string; target: number; metrics: string[]; /** Date it was removed. */ removed?: string };
 /** Working hours Mon..Sun, in force from a date until the next schedule for that person. */
 export type Schedule = { emp: string; from: string; week: number[]; /** Target per task on a full day; falls back to the task's first target. */ split?: Record<string, number> };
-export type DayType = "Working" | "Leave" | "Holiday";
+export type DayType = "Full" | "Half" | "Leave";
+/** How much of the usual hours each kind of day expects. */
+export const SHARE: Record<DayType, number> = { Full: 1, Half: 0.5, Leave: 0 };
 export type Edit = { at: string; note: string };
-export type Day = { type: DayType; lunch: number; remarks: string; improve: string; unlocked?: boolean; submitted: boolean; edits: Edit[] };
+export type Day = { type: DayType; lunch: number; remarks: string; improve: string; unlocked?: boolean; submitted: boolean; edits: Edit[]; /** Clock times in the team's timezone, like 2027-01-01T10:02:00. */ in?: string; out?: string };
 /** One result. An empty metric is a note only, with no quantity. */
 export type Line = { metric: string; qty: number; note: string };
 export type Output = { lines: Line[] };
@@ -21,7 +23,7 @@ export type State = {
   settings: Settings;
   depts: Dept[];
   employees: Employee[]; projects: Project[]; activities: Activity[]; schedules: Schedule[];
-  time: Record<string, number>; out: Record<string, Output>; days: Record<string, Day>;
+  time: Record<string, number>; /** What someone wrote beside their hours for a task. */ notes: Record<string, string>; out: Record<string, Output>; days: Record<string, Day>;
   /** Reference list of output names for each department. Employees can add to their own. */
   outputs: Record<string, string[]>;
   /** The kind of each output without its brand, by nameKey, so "Feviseal AI reels" and "AI reels" count together. */
@@ -45,13 +47,30 @@ export const h = (n: number) => `${Math.round(n * 100) / 100}h`;
 export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 export const gone = (e: Pick<Employee, "left">, date: string) => !!e.left && date > e.left;
 
-export const emptyDay = (lunch = DEFAULTS.lunch): Day => ({ type: "Working", lunch, remarks: "", improve: "", submitted: false, edits: [] });
+export const emptyDay = (lunch = DEFAULTS.lunch): Day => ({ type: "Full", lunch, remarks: "", improve: "", submitted: false, edits: [] });
 
 const schedulesOf = (s: State, emp: string) => s.schedules.filter((x) => x.emp === emp).sort((a, b) => a.from.localeCompare(b.from));
 /** Hours in force on a date. Before a person's first schedule, or with none set, nothing is expected of them. */
 export function scheduleFor(s: State, emp: string, date: string): Schedule {
   return schedulesOf(s, emp).filter((x) => x.from <= date).pop() ?? { emp, from: date, week: [0, 0, 0, 0, 0, 0, 0] };
 }
+/** Minutes from one clock time to another. */
+export const minutesBetween = (from: string, to: string) => Math.max(0, Math.floor((Date.parse(to + "Z") - Date.parse(from + "Z")) / 6e4));
+/** The day a punch out belongs to: today, or yesterday when someone is still working after midnight. */
+export function punchDay(s: State, emp: string, today: string, now: string) {
+  if (s.days[key(emp, today)]?.in) return today;
+  const last = addDays(today, -1), d = s.days[key(emp, last)];
+  return d?.in && !d.out && minutesBetween(d.in, now) < 14 * 60 ? last : "";
+}
+/** Where someone is in their day, from their punches. */
+export function presence(s: State, emp: string, today: string, now: string): { is: "active" | "finished" | "leave" | "offline"; in?: string; out?: string } {
+  const d = punchDay(s, emp, today, now), day = d ? s.days[key(emp, d)] : undefined, own = s.days[key(emp, today)];
+  if (day?.in) return { is: day.out ? "finished" : "active", in: day.in, out: day.out };
+  return { is: own?.submitted && own.type === "Leave" ? "leave" : "offline" };
+}
+/** 10:02 am */
+export const clock = (t: string) => new Date(t + "Z").toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "UTC" });
+export const span = (min: number) => `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, "0")}m`;
 /** The hours to show when setting them: those in force, or the first ones to come. */
 export function planFor(s: State, emp: string, date: string): Schedule {
   const mine = schedulesOf(s, emp);
@@ -59,12 +78,23 @@ export function planFor(s: State, emp: string, date: string): Schedule {
 }
 /** Founders belong to no single department. */
 export const deptName = (s: State, id: string) => s.depts.find((d) => d.id === id)?.name ?? "All departments";
-/** Expected hours on a date. Leave, holidays, days before tracking began and days after someone left expect nothing. */
+/** Expected hours on a date. A half day expects half. Leave, days before tracking began and days after someone left expect nothing. */
 export function targetOn(s: State, emp: string, date: string) {
   if (date < s.settings.start || s.employees.some((e) => e.id === emp && gone(e, date))) return 0;
   const day = s.days[key(emp, date)];
-  if (day?.submitted && day.type !== "Working") return 0;
-  return scheduleFor(s, emp, date).week[weekday(date)];
+  return scheduleFor(s, emp, date).week[weekday(date)] * (day?.submitted ? SHARE[day.type] : 1);
+}
+export type WorkDays = { worked: number; due: number; full: number; half: number; leave: number };
+/** Days worked over some dates, a half day counting as half, out of the working days due so far (today counts once submitted). */
+export function workDays(s: State, emp: string, dates: string[], today: string): WorkDays {
+  const n = { worked: 0, due: 0, full: 0, half: 0, leave: 0 }, person = s.employees.find((e) => e.id === emp)!;
+  for (const d of dates) {
+    const day = s.days[key(emp, d)], sent = !!day?.submitted;
+    if (d > today) break;
+    if ((d < today || sent) && d >= s.settings.start && !gone(person, d) && scheduleFor(s, emp, d).week[weekday(d)] > 0) n.due++;
+    if (sent) { n.worked += SHARE[day.type]; n[day.type === "Full" ? "full" : day.type === "Half" ? "half" : "leave"]++; }
+  }
+  return n;
 }
 /** Hours logged, never including lunch. */
 export function loggedOn(s: State, emp: string, date: string, project = "") {
@@ -138,7 +168,12 @@ function fullDay(week: number[]) {
   const on = week.filter((x) => x > 0), max = Math.max(0, ...on);
   return on.length && max - Math.min(...on) <= 0.25 ? on.reduce((a, b) => a + b, 0) / on.length : max;
 }
-/** Target, hours spent and output for each task over some dates. Days off, leave and holidays add no target; short days add a
+/** The part of a full day's targets that applies on a date, for a day of this type. */
+export function shareOf(s: State, emp: string, date: string, type: DayType) {
+  const week = scheduleFor(s, emp, date).week, full = fullDay(week);
+  return date >= s.settings.start && full > 0 ? (week[weekday(date)] * SHARE[type]) / full : 0;
+}
+/** Target, hours spent and output for each task over some dates. Days off and leave add no target; half and short days add a
  *  proportional share. Pass today to count only targets already due: past days, and today once it is submitted. */
 export function taskSummary(s: State, emp: string, dates: string[], today?: string) {
   return s.activities.filter((a) => a.emp === emp).map((task) => {
@@ -150,7 +185,7 @@ export function taskSummary(s: State, emp: string, dates: string[], today?: stri
       spent += s.time[key(emp, d, task.id)] ?? 0;
       const lines = s.out[key(emp, d, task.id)]?.lines ?? [];
       totals(lines, qty);
-      for (const l of lines) if (l.note) notes.push({ date: d, text: l.note });
+      for (const l of lines) if (l.note) notes.push({ date: d, text: l.metric ? `${l.metric}, ${l.note}` : l.note });
     }
     return { task, target, spent: sum([spent]), qty, notes };
   }).filter((r) => r.target > 0 || r.spent > 0);
@@ -251,7 +286,7 @@ export function seed(today: string): State {
   });
   const outputs = Object.fromEntries(depts.map((d) => [d.id, [...new Set(activities.filter((a) => employees.find((e) => e.id === a.emp)!.dept === d.id).flatMap((a) => a.metrics))]]));
   const outputTypes = Object.fromEntries(Object.values(outputs).flat().map((n) => [nameKey(n), sampleType(n)]));
-  const s: State = { settings: DEFAULTS, outputTypes, depts, employees, projects, activities, schedules, time: {}, out: {}, days: {}, outputs };
+  const s: State = { settings: DEFAULTS, outputTypes, depts, employees, projects, activities, schedules, time: {}, notes: {}, out: {}, days: {}, outputs };
   let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
   for (const d of range(start, today)) employees.forEach((e, i) => {
     if (weekday(d) === 6) return;

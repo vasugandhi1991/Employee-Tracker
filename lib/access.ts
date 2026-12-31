@@ -48,7 +48,7 @@ export function scope(s: State, v: Viewer): State {
   const activities = s.activities.filter((a) => sees(a.emp)), out = mine(s.out), outputs = Object.fromEntries(depts.map((d) => [d.id, s.outputs[d.id] ?? []]));
   const names = new Set([...Object.values(outputs).flat(), ...activities.flatMap((a) => a.metrics), ...Object.values(out).flatMap((o) => o.lines.map((l) => l.metric))].map(nameKey));
   const has = (id: string) => depts.some((d) => d.id === id);
-  return { settings: s.settings, depts, employees, activities, out, outputs, schedules: s.schedules.filter((x) => sees(x.emp)), time: mine(s.time), days: mine(s.days),
+  return { settings: s.settings, depts, employees, activities, out, outputs, schedules: s.schedules.filter((x) => sees(x.emp)), time: mine(s.time), notes: mine(s.notes), days: mine(s.days),
     projects: s.projects.filter((p) => p.depts.some(has) || activities.some((a) => a.project === p.id)).map((p) => ({ ...p, depts: p.depts.filter(has) })),
     outputTypes: Object.fromEntries(Object.entries(s.outputTypes).filter(([k]) => names.has(k))) };
 }

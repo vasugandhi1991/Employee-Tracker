@@ -42,5 +42,7 @@ export const Bar = ({ value, target = 0, max }: { value: number; target?: number
 export const Loading = () => <div role="status"><span className="sr-only">Loading…</span>
   <div className="min-h-16 bg-panel" /><div className="mx-auto max-w-6xl space-y-4 px-4 py-6"><div className="bone h-28" /><div className="grid gap-4 sm:grid-cols-3"><div className="bone h-32" /><div className="bone h-32" /><div className="bone h-32" /></div></div></div>;
 
+/** What someone wrote beside their hours. */
+export const HoursNote = ({ text }: { text?: string }) => text ? <span className="block text-[.8125rem] text-soft">{text}</span> : null;
 export const OutputList = ({ out }: { out?: Output }) => <span className="flex flex-wrap items-center gap-1.5">
   {out?.lines.map((l, i) => <span key={i} className={l.metric ? "made" : "text-soft"}>{l.metric && <><b>{l.qty}</b> {l.metric}</>}{l.note && (l.metric ? ` (${l.note})` : l.note)}</span>)}</span>;

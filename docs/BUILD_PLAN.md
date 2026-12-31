@@ -1,6 +1,6 @@
 # Worktrack: build plan
 
-Approved 31 December 2026. **Phases 1 and 2 are built, and the refreshed design was approved on 31 December 2026; Phase 3 is next. Google login works locally, tried by Dhairya on 31 December 2026.** All work stays on a local computer until Phase 6.
+Approved 31 December 2026. **Phases 1 and 2 are built, and the refreshed design was approved on 31 December 2026; Phase 3 is built and works on a local copy; it still has to be tried on the Google Sheet. Google login works locally, tried by Dhairya on 31 December 2026.** All work stays on a local computer until Phase 6.
 
 ## The goal
 
@@ -79,6 +79,20 @@ Each phase ends with something to try locally, and the next starts only after ap
 
 **Done when:** two people saving at once lose nothing, and every row in the test sheet matches the screen.
 
+**Built:** `lib/changes.ts` checks every request and decides which rows to write, `lib/edits.ts` carries the edits out, `lib/google.ts` talks to Google, and `change()` in `lib/source.ts` is the only way anything is saved. Saves run one at a time on each server. With several servers (Phase 6), two people saving at the same moment is still safe, but one person saving the same new day twice at the same moment could add a repeated row, which Checks reports. Sorting or inserting rows in the logs by hand while someone saves could change the wrong row.
+
+### Requests of 1 January 2027: built, tried on a local copy
+- **Dark mode** on every screen. It follows the computer's setting until someone presses the sun or moon; the choice is remembered in that browser. Colours are tokens in `app/globals.css`.
+- **Target hours** can be changed by employees in Input. A change writes a Task Targets row from that date and a Change Log row. The day's own target still comes from Working Hours.
+- **Notes** beside hours (Time Log, Note) and beside each output (Output Log, Note).
+- **Punch in and out** (Day Status, Punch in and Punch out), always the server's time. "Right now" on the team overview shows who is active, finished, on leave or offline.
+- **Day types** are Full, Half and Leave. Half expects half the usual hours; company holidays are marked Leave.
+- **What my day looks like**: target and actual pies on the day form (`components/DayPies.tsx`).
+- **My summary** with bar graphs, in place of the monthly summary (`components/EmployeeSummary.tsx`).
+- **Admin overview:** "Who worked when", "By project" and "Output by project" open and close from their headings, and each browser remembers the choice (`components/Fold.tsx`).
+- **Output by project** (`components/ProjectOutputs.tsx`): pick a project for its top outputs, who made them, hours with no output, and notes. It follows the filters above.
+- **Days worked**, for the team and each person: a full day is 1, a half day 0.5, leave 0, out of the working days due so far. Today counts once it is submitted; a day off that someone works is extra.
+
 ### Phase 4. Manager view and finishing
 - Manager view of their own team.
 - Loading, empty and error messages on every screen.
@@ -103,12 +117,12 @@ Each phase ends with something to try locally, and the next starts only after ap
 | Make the GitHub repo private | Vasu | Should happen now |
 | Review sharing on the source sheets | Their owners | Should happen now |
 | Google Cloud project: Sheets API, sign-in client, service account | Dhairya's account for now, handed to Vasu later | Phase 2 |
-| A test copy of the database sheet | Us, with Vasu's OK | Phase 3 |
+| A service account key, and the sheet shared with that account | Dhairya | Finishing Phase 3 |
 | Confirm the Gmail Nikhil signs in with | Nikhil | Phase 6 |
 | Working hours, tasks and projects for Mukul, Aman and Nadish | Mukul | Tech joining the pilot |
 | Access to the Vercel team | Vasu | Phase 6 |
 
-Development and tests never write to the real sheet.
+On 31 December 2026 Dhairya, as project lead, approved testing on the main sheet instead of a copy. Automatic tests never write to it.
 
 ## Decisions, with the default used if nobody objects
 

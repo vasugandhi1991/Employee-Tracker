@@ -35,7 +35,7 @@ test("nothing is expected before tracking starts or after someone leaves", () =>
 test("logs come back, and the latest row for an entry wins", () => {
   const { state: s } = fromSheet(make()), k = key("asha", "2027-01-04", "asha-01");
   assert.equal(s.time[k], 5.5); assert.deepEqual(s.out[k].lines, [{ metric: "Calls made", qty: 7, note: "" }, { metric: "", qty: 0, note: "Slow day" }]);
-  const day = s.days[key("asha", "2027-01-04")]; assert.deepEqual([day.type, day.lunch, day.remarks, day.submitted, day.unlocked], ["Working", 1, "Busy", true, true]);
+  const day = s.days[key("asha", "2027-01-04")]; assert.deepEqual([day.type, day.lunch, day.remarks, day.submitted, day.unlocked], ["Full", 1, "Busy", true, true]);
   assert.equal(targetOn(s, "asha", "2027-01-05"), 0); // leave
   assert.equal(monthSummary(s, "asha", "2027-01").find((r) => r.task.id === "asha-01")!.spent, 5.5);
 });

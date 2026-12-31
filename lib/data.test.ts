@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, addOutput, emptyDay, key, loggedOn, metricTotals, monday, monthDates, monthsFor, monthSummary, outputName, periodStats, planFor, seed, setSchedule, spreadWeek, sum, targetOn, tasksOn, taskSummary, teamOutputs, outputType, range, totals, weekday } from "./data.ts";
+import { addDays, addOutput, emptyDay, key, loggedOn, metricTotals, monday, monthDates, monthsFor, monthSummary, outputName, periodStats, planFor, seed, setSchedule, spreadWeek, sum, targetOn, tasksOn, taskSummary, teamOutputs, workDays, outputType, presence, range, shareOf, totals, weekday } from "./data.ts";
 const T = "2026-12-30"; // a Wednesday
 test("targets match the responsibilities sheet", () => {
   const s = seed(T);
@@ -107,4 +107,24 @@ test("team output adds everyone up across brands, spellings and departments", ()
   assert.equal(reels.name, "AI reels"); assert.equal(reels.total, 15);
   assert.deepEqual(reels.by, { nikhil: 5, vansh: 7, piyush: 3 }); assert.equal(carousels.total, 1);
   assert.equal(outputType("Other posts/designs", kinds), "Posts/designs"); assert.equal(outputType("Other reels", kinds), "Other reels"); assert.equal(outputType("brand new", kinds), "Brand new");
+});
+test("a half day expects half the hours, shared across tasks as usual", () => {
+  const s = seed(T), d = "2026-12-30"; s.days[key("karan", d)] = { ...emptyDay(), submitted: true };
+  const full = targetOn(s, "karan", d), task = taskSummary(s, "karan", [d], T).map((r) => r.target);
+  s.days[key("karan", d)] = { ...emptyDay(), type: "Half", submitted: true };
+  assert.equal(targetOn(s, "karan", d), full / 2); taskSummary(s, "karan", [d], T).filter((r) => r.target > 0).forEach((r, i) => assert.ok(Math.abs(r.target - task.filter((x) => x > 0)[i] / 2) < 1e-9));
+  assert.equal(shareOf(s, "karan", d, "Half"), shareOf(s, "karan", d, "Full") / 2); assert.equal(shareOf(s, "karan", d, "Leave"), 0);
+});
+test("presence follows the punches", () => {
+  const s = seed(T), k = key("karan", T), at = (x: string) => presence(s, "karan", T, T + x).is;
+  delete s.days[k]; assert.equal(at("T10:00:00"), "offline");
+  s.days[k] = { ...emptyDay(), in: T + "T10:00:00" }; assert.equal(at("T12:00:00"), "active"); s.days[k].out = T + "T19:00:00"; assert.equal(at("T20:00:00"), "finished");
+  s.days[k] = { ...emptyDay(), type: "Leave", submitted: true }; assert.equal(at("T12:00:00"), "leave");
+});
+test("days worked count a half day as half, and today only once it is submitted", () => {
+  const s = seed(T), all = range("2026-12-21", T); s.days = {}; const put = (d: string, type: "Full" | "Half" | "Leave") => { s.days[key("karan", d)] = { ...emptyDay(), type, submitted: true }; };
+  put("2026-12-21", "Full"); put("2026-12-22", "Half"); put("2026-12-23", "Leave");
+  assert.deepEqual(workDays(s, "karan", all, T), { worked: 1.5, due: 8, full: 1, half: 1, leave: 1 }); // Monday to Saturday, then Monday and Tuesday
+  put(T, "Full"); assert.deepEqual([workDays(s, "karan", all, T).worked, workDays(s, "karan", all, T).due], [2.5, 9]);
+  put("2026-12-27", "Full"); assert.deepEqual([workDays(s, "karan", all, T).worked, workDays(s, "karan", all, T).due], [3.5, 9]); // a Sunday worked is extra
 });

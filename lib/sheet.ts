@@ -1,6 +1,7 @@
 // Turns the rows of the database sheet into the app's State. Values are as the Sheets API gives them unformatted.
 // Nothing private (Gmail, designation) goes into State, because State is sent to the browser. People stays on the server.
 import { emailKey, type Access, type Person } from "./access.ts";
+import { stampTime } from "./edits.ts";
 import { addDays, DEFAULTS, emptyDay, iso, key, nameKey, type Activity, type Day, type DayType, type Employee, type Project, type Schedule, type Settings, type State } from "./data.ts";
 
 export type Cell = string | number | boolean;
@@ -9,16 +10,17 @@ export type Tabs = Record<string, Cell[][]>;
 export type Problem = { tab: string; row?: number; text: string };
 type Row = { n: number; get: (column: string) => string; raw: (column: string) => Cell };
 
-const DAY_COLUMNS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export const DAY_COLUMNS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const NEEDED: Record<string, string[]> = {
   Employees: ["Emp Name", "Department", "Gmail ID", "Reports to", "Access Level", "Employee ID", "Manager ID", "Left on"], Departments: ["Department", "Display name", "Removed on"],
   Projects: ["Project ID", "Project name", "Departments", "Removed on"], Outputs: ["Output ID", "Department", "Output name", "Output type", "Removed on"],
   Tasks: ["Task ID", "Employee ID", "Project ID", "Task name", "Removed on"], "Task Outputs": ["Task ID", "Output ID"],
   "Task Targets": ["Task ID", "Starts from", "Hours on a full day"], "Working Hours": ["Employee ID", "Starts from", ...DAY_COLUMNS],
-  "Day Status": ["Date", "Employee ID", "Day type", "Lunch hours", "Remarks", "Improvement areas", "Submitted at", "Unlocked"],
-  "Time Log": ["Date", "Employee ID", "Task ID", "Hours"], "Output Log": ["Entry ID", "Date", "Employee ID", "Task ID", "Output ID", "Quantity", "Note"],
-  Settings: ["Setting", "Value"],
+  "Day Status": ["Date", "Employee ID", "Day type", "Lunch hours", "Remarks", "Improvement areas", "Submitted at", "Unlocked", "Punch in", "Punch out"],
+  "Time Log": ["Date", "Employee ID", "Task ID", "Hours", "Note"], "Output Log": ["Entry ID", "Date", "Employee ID", "Task ID", "Output ID", "Quantity", "Note"],
+  "Change Log": ["Changed at", "Changed by", "Employee ID", "For date", "What changed", "Before", "After"], Settings: ["Setting", "Value"],
 };
+export const TAB_NAMES = Object.keys(NEEDED);
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /** A sheet date as yyyy-mm-dd: a day number, "2027-01-01" or "01 Jan 2027". Empty when it is not a date. */
@@ -154,11 +156,11 @@ export function fromSheet(tabs: Tabs): { state: State; people: Person[]; problem
     }));
   });
 
-  const time: State["time"] = {}, out: State["out"] = {}, days: State["days"] = {};
+  const time: State["time"] = {}, notes: State["notes"] = {}, out: State["out"] = {}, days: State["days"] = {};
   for (const r of rows("Time Log")) {
     const emp = person("Time Log", r), date = dateIn("Time Log", r, "Date", true), a = taskIn("Time Log", r), hours = hoursIn(r.raw("Hours"));
     if (hours === null) bad("Time Log", r, "Hours must be a number from 0 to 24.");
-    if (emp && date && a && hours !== null) { const k = key(emp, date, a.id); if (hours) time[k] = hours; else delete time[k]; } // a later row replaces an earlier one
+    if (emp && date && a && hours !== null) { const k = key(emp, date, a.id); const note = r.get("Note"); if (hours) time[k] = hours; else delete time[k]; if (note) notes[k] = note; else delete notes[k]; } // a later row replaces an earlier one
   }
   const latest = new Map(rows("Output Log").map((r) => [r.get("Entry ID") || `row ${r.n}`, r]));
   for (const r of latest.values()) {
@@ -168,16 +170,25 @@ export function fromSheet(tabs: Tabs): { state: State; people: Person[]; problem
     if (emp && date && a && (qty || note)) (out[key(emp, date, a.id)] ??= { lines: [] }).lines.push({ metric, qty, note });
   }
   for (const r of rows("Day Status")) {
-    const emp = person("Day Status", r), date = dateIn("Day Status", r, "Date", true), type = (["Working", "Leave", "Holiday"] as DayType[]).find((t) => nameKey(t) === nameKey(r.get("Day type")));
-    if (!type) bad("Day Status", r, "Day type must be Working, Leave or Holiday.");
-    if (emp && date && type) days[key(emp, date)] = { ...emptyDay(hoursIn(r.raw("Lunch hours")) ?? 0), type, remarks: r.get("Remarks"), improve: r.get("Improvement areas"), submitted: !!r.get("Submitted at"), unlocked: ["yes", "true"].includes(nameKey(r.get("Unlocked"))) } satisfies Day;
+    const emp = person("Day Status", r), date = dateIn("Day Status", r, "Date", true), type = ({ full: "Full", half: "Half", leave: "Leave", working: "Full", holiday: "Leave" } as Record<string, DayType>)[nameKey(r.get("Day type"))]; // the last two are the names used before
+    if (!type) bad("Day Status", r, "Day type must be Full, Half or Leave.");
+    const at = (c: string) => { const v = r.raw(c); if (typeof v === "number") return stampTime(v); if (r.get(c)) bad("Day Status", r, `${c} is not a date and time.`); return undefined; };
+    if (emp && date && type) days[key(emp, date)] = { ...emptyDay(hoursIn(r.raw("Lunch hours")) ?? 0), type, remarks: r.get("Remarks"), improve: r.get("Improvement areas"), submitted: !!r.get("Submitted at"), unlocked: ["yes", "true"].includes(nameKey(r.get("Unlocked"))), in: at("Punch in"), out: at("Punch out") } satisfies Day;
+  }
+
+  // Corrections show under the day they were made to, one line for everything changed at the same time.
+  for (const r of rows("Change Log")) {
+    const day = days[key(r.get("Employee ID"), dateIn("Change Log", r, "For date"))], when = r.raw("Changed at"), at = typeof when === "number" ? stampTime(when) : String(when), who = `${r.get("Changed by")} changed `;
+    if (!day) continue;
+    const note = `${r.get("What changed")}${r.get("Before") || r.get("After") ? ` (${r.get("Before") || "empty"} to ${r.get("After") || "empty"})` : ""}`, last = day.edits.at(-1);
+    if (last?.at === at && last.note.startsWith(who)) last.note += `, ${note}`; else day.edits.push({ at, note: who + note });
   }
 
   for (const e of employees.filter((x) => !x.left)) {
     const lacks = [!weeks.some((w) => w.emp === e.id) && "working hours", !activities.some((a) => a.emp === e.id) && "tasks"].filter(Boolean);
     if (lacks.length) bad("Employees", listed.find((r) => r.get("Employee ID") === e.id), `${e.name} has no ${lacks.join(" or ")} yet.`);
   }
-  return { state: { settings, depts, employees, projects, activities, schedules, time, out, days, outputs, outputTypes }, people, problems };
+  return { state: { settings, depts, employees, projects, activities, schedules, time, notes, out, days, outputs, outputTypes }, people, problems };
 }
 
 function readSettings(rows: Row[], bad: (tab: string, row: Row | undefined, text: string) => void): Settings {

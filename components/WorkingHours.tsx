@@ -1,6 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { addDays, DAYS, gone, h, monday, nice, planFor, setSchedule, spreadWeek, sum } from "@/lib/data";
+import { addDays, DAYS, gone, h, monday, nice, planFor, spreadWeek, sum } from "@/lib/data";
 import type { ViewProps } from "./App";
 import { Avatar, Banner, ProjectTag } from "./ui";
 
@@ -20,7 +20,7 @@ export default function WorkingHours(p: ViewProps & { deptFilter: ReactNode; onS
   );
 }
 
-function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { emp: string; onSaved: (m: string) => void }) {
+function Editor({ emp, state, save: send, today, dirty, onSaved }: ViewProps & { emp: string; onSaved: (m: string) => void }) {
   const person = state.employees.find((e) => e.id === emp)!;
   const acts = state.activities.filter((a) => a.emp === emp && !a.removed);
   const plan = planFor(state, emp, today), start = plan.week;
@@ -28,12 +28,12 @@ function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { e
   const [total, setTotal] = useState(String(sum(start)));
   const [from, setFrom] = useState(plan.from > today ? plan.from : monday(today));
   const [split, setSplit] = useState<Record<string, string>>(() => Object.fromEntries(acts.map((a) => [a.id, String(sum([plan.split?.[a.id] ?? a.target]))])));
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const touch = () => { dirty.current = true; setError(""); };
   const n = (v: string) => (v.trim() ? Number(v) : 0);
   const splitSum = sum(acts.map((a) => n(split[a.id]) || 0));
   const usual = Math.max(...week.map((x) => n(x) || 0));
-  const history = state.schedules.filter((s) => s.emp === emp).sort((a, b) => b.from.localeCompare(a.from));
+  const history = state.schedules.filter((s) => s.emp === emp).sort((a, b) => b.from.localeCompare(a.from)).filter((s, i, all) => s.week.join() !== all[i + 1]?.week.join()); // only where the hours changed
   const later = history.filter((s) => s.from > from);
 
   const setDay = (i: number, v: string) => { const w = week.map((x, j) => (j === i ? v : x)); setWeek(w); setTotal(String(sum(w.map((x) => n(x) || 0)))); touch(); };
@@ -41,13 +41,16 @@ function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { e
     setTotal(v); touch(); const t = n(v);
     if (v.trim() && Number.isFinite(t) && t >= 0 && t <= 168 && Number.isInteger(t * 4)) setWeek(spreadWeek(week.map((x) => n(x) || 0), t).map(String));
   };
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const w = week.map(n), sp = acts.map((a) => n(split[a.id]));
     if ([...w, ...sp].some((x) => !Number.isFinite(x) || x < 0 || x > 24)) return setError("Each day and task must be a number from 0 to 24.");
     if (!Number.isFinite(n(total)) || sum(w) !== n(total)) return setError("The weekly total must be up to 168 hours, in steps of 0.25.");
     if (!from) return setError("Choose the date these hours start.");
-    setState((s) => setSchedule(s, emp, from, w, Object.fromEntries(acts.map((a, i) => [a.id, sp[i]]))));
+    setBusy(true); setError("");
+    const r = await send({ kind: "hours", emp, from, week: w, targets: Object.fromEntries(acts.map((a, i) => [a.id, sp[i]])) });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
     dirty.current = false; onSaved(`Saved ${person.name}'s working hours: ${h(sum(w))} a week from ${nice(from)}.`);
   };
   return (
@@ -72,7 +75,7 @@ function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { e
         <p className="mt-2 text-sm">{splitSum === usual ? `Tasks add up to ${h(splitSum)}, a full day.` : `Tasks add up to ${h(splitSum)}, but the longest day is ${h(usual)}. You can still save.`}</p>
       </fieldset>
       {error && <p role="alert" className="mt-4 text-sm font-medium text-bad">{error}</p>}
-      <button className="btn btn-main mt-4">Save working hours</button>
+      <button className="btn btn-main mt-4" disabled={busy}>{busy ? "Saving…" : "Save working hours"}</button>
       {history.length > 1 && <div className="mt-6 border-t border-line pt-4 text-sm"><h3 className="font-medium">Hours history</h3>
         <ul className="mt-1 text-soft">{history.map((s) => <li key={s.from}>From {nice(s.from)}: {h(sum(s.week))} a week</li>)}</ul></div>}
     </form>

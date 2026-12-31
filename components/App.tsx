@@ -1,25 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { signOut } from "@/app/actions";
+import { useRouter } from "next/navigation";
+import { save as send, signOut } from "@/app/actions";
+import type { Change } from "@/lib/changes";
 import { DEFAULTS, gone, seed, todayIn, type State } from "@/lib/data";
-import type { Sheet } from "@/lib/source";
+import type { Saved, Sheet } from "@/lib/source";
 import Director from "./Director";
 import EmployeeView from "./EmployeeView";
+import ThemeToggle from "./ThemeToggle";
 import { Loading, NavSlot } from "./ui";
-
-const SAMPLE = "sample", store = (sheet: Sheet | null) => `worktrack-local-v10|${sheet?.viewer.id ?? SAMPLE}`; // each person's test entries are kept apart
-type Saved = { stamp: string; state: State };
-/** What this browser saved. When the sheet has changed since, its people, tasks and targets win and only the entries are kept. */
-function restore(sheet: Sheet | null, fresh: State): State {
-  let saved: Saved | null = null;
-  try { saved = JSON.parse(localStorage.getItem(store(sheet)) ?? "null"); } catch { /* unreadable: start fresh */ }
-  if (saved?.stamp === (sheet?.stamp ?? SAMPLE)) return saved.state;
-  if (!saved || !sheet) return fresh;
-  // Access may have changed too, so only entries of people this person can still see come back.
-  const keep = <T,>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([k]) => fresh.employees.some((e) => e.id === k.split("|")[0])));
-  const { time, out, days } = saved.state;
-  return { ...fresh, time: { ...fresh.time, ...keep(time) }, out: { ...fresh.out, ...keep(out) }, days: { ...fresh.days, ...keep(days) } };
-}
 
 export default function App({ sheet }: { sheet: Sheet | null }) {
   const me = sheet?.viewer, leads = !me || me.access === "ADMIN" || me.team.length > 0, logs = !me || me.logs; // the sample has no sign-in and shows both sides
@@ -29,14 +18,34 @@ export default function App({ sheet }: { sheet: Sheet | null }) {
   const [who, setWho] = useState("");
   const [today, setToday] = useState("");
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const dirty = useRef(false);
+  const [opened, setOpened] = useState(""); // the day the forms were opened on
+  const dirty = useRef(false), router = useRouter();
 
   useEffect(() => {
-    const t = todayIn((sheet?.state.settings ?? DEFAULTS).timezone), s = restore(sheet, sheet?.state ?? seed(t));
+    const t = todayIn((sheet?.state.settings ?? DEFAULTS).timezone), s = sheet?.state ?? seed(t);
     if (!sheet && new URLSearchParams(location.search).get("view") === "employee") { setAdmin(false); setDept(s.depts[0]?.id ?? ""); }
-    setToday(t); setState(s);
+    setToday(t); setOpened((was) => was || t); setState(s);
   }, [sheet]);
-  useEffect(() => { if (state) try { localStorage.setItem(store(sheet), JSON.stringify({ stamp: sheet?.stamp ?? SAMPLE, state } satisfies Saved)); } catch { /* storage off */ } }, [state, sheet]);
+  // A page left open overnight moves to the new day, unless something typed would be lost. Coming back to the page fetches the latest.
+  useEffect(() => {
+    const check = () => { const t = todayIn((sheet?.state.settings ?? DEFAULTS).timezone); setToday(t); if (!dirty.current) setOpened(t); };
+    const back = () => { if (document.visibilityState !== "visible") return; check(); if (sheet && !dirty.current) router.refresh(); };
+    const timer = setInterval(check, 30_000);
+    const team = leads ? setInterval(back, 60_000) : undefined; // so the team's punches show up without reloading
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(timer); clearInterval(team); document.removeEventListener("visibilitychange", back); };
+  }, [sheet, router, leads]);
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => { if (dirty.current) e.preventDefault(); };
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, []);
+
+  /** Sends one change to the server. On success every screen shows what the sheet now holds. */
+  const save = async (c: Change): Promise<Saved> => {
+    try { const r = await send(c); if (r.ok) setState(r.sheet.state); return r; }
+    catch { return { ok: false, error: "Couldn't reach Worktrack. What you typed is still here. Check your connection, then try again." }; }
+  };
 
   if (!state) return <Loading />;
   const leave = () => !dirty.current || confirm("Leave without saving your changes?");
@@ -44,7 +53,7 @@ export default function App({ sheet }: { sheet: Sheet | null }) {
   const team = state.employees.filter((e) => e.dept === dept && !gone(e, today));
   const emp = me ? me.id : team.find((e) => e.id === who)?.id ?? team[0]?.id;
   const under = me && me.access !== "ADMIN" ? { ...state, employees: state.employees.filter((e) => e.id !== me.id) } : state; // a manager's own day is under My day
-  const props = { state, setState: (f: (s: State) => State) => setState((s) => (s ? f(s) : s)), today, dirty, leave };
+  const props = { state, save, today, dirty, leave };
   return (
     <NavSlot value={slot}>
       <header className="z-20 sm:sticky sm:top-0 border-b border-line bg-panel">
@@ -63,28 +72,28 @@ export default function App({ sheet }: { sheet: Sheet | null }) {
               <select className="field !w-auto text-ink" value={emp} onChange={(e) => switchTo(() => setWho(e.target.value))}>
                 {team.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select></label>}
+            <ThemeToggle />
             {me && <form action={signOut} onSubmit={(e) => { if (!leave()) e.preventDefault(); }} className="flex items-center gap-3"><span className="font-medium text-ink">{me.name}</span><button className="btn">Sign out</button></form>}
           </div>
         </div>
       </header>
-        <div className="border-b border-line bg-note">
+        {(!sheet?.live || sheet.problems.length > 0) && <div className="border-b border-line bg-note">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-1 text-xs">
-            {!sheet ? <span>Prototype: all hours and output are invented.</span> : <div>
-              <span>Local test: real team, tasks and targets from the sheet. Entries are saved only in this browser.</span>
+            {!sheet ? <span>Sample: all hours and output are invented, and nothing can be saved.</span> : <div>
+              {!sheet.live && <span>Test copy: entries are saved only on this computer, not in the Google Sheet.</span>}
               {sheet.problems.length > 0 && <details><summary className="cursor-pointer py-1 font-medium underline">{sheet.problems.length} {sheet.problems.length === 1 ? "thing" : "things"} to fix in the sheet</summary>
                 <ul className="pb-2">{sheet.problems.map((x, i) => <li key={i}>{x.tab}{x.row ? `, row ${x.row}` : ""}: {x.text}</li>)}</ul></details>}
             </div>}
-            <button className="cursor-pointer py-1 font-medium underline" onClick={() => { if (confirm(sheet ? "Clear everything entered in this browser? The sheet is not affected." : "Reset all sample data? Your changes here will be lost.")) { dirty.current = false; setState(sheet?.state ?? seed(today)); } }}>{sheet ? "Clear test entries" : "Reset sample data"}</button>
           </div>
-        </div>
+        </div>}
       <main className="mx-auto max-w-6xl px-4 py-6">
-        {admin ? <Director canEdit={!me || me.corrects} dept={dept} setDept={(d) => switchTo(() => setDept(d))} {...props} state={under} />
-          : emp ? <EmployeeView key={emp} emp={emp} {...props} /> : <p className="card p-4 text-sm text-soft">No one is in this department yet.</p>}
+        {admin ? <Director key={opened} canEdit={!me || me.corrects} dept={dept} setDept={(d) => switchTo(() => setDept(d))} {...props} state={under} />
+          : emp ? <EmployeeView key={`${emp} ${opened}`} emp={emp} {...props} /> : <p className="card p-4 text-sm text-soft">No one is in this department yet.</p>}
       </main>
     </NavSlot>
   );
 }
 export type ViewProps = {
-  state: State; setState: (f: (s: State) => State) => void; today: string;
+  state: State; save: (c: Change) => Promise<Saved>; today: string;
   dirty: React.RefObject<boolean>; leave: () => boolean;
 };

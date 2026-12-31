@@ -1,12 +1,16 @@
 "use client";
 import { Fragment, useState, type ReactNode } from "react";
-import { addDays, deptName, gone, h, key, monday, monthDates, monthOf, nameKey, nice, outputType, periodStats, range, sum, taskSummary, teamOutputs, type Employee, type State, type TaskRow } from "@/lib/data";
+import { addDays, clock, deptName, gone, h, key, monday, monthDates, monthOf, nameKey, nice, outputType, periodStats, range, sum, taskSummary, teamOutputs, workDays, type Employee, type State, type TaskRow, type WorkDays } from "@/lib/data";
 import { Meter, outputText } from "./Director";
+import Fold, { setFold } from "./Fold";
+import ProjectOutputs from "./ProjectOutputs";
 import TeamOverview from "./TeamOverview";
-import { Avatar, Banner, OutputList, ProjectTag } from "./ui";
+import { Avatar, Banner, HoursNote, OutputList, ProjectTag } from "./ui";
 
 export const pct = (a = 0, b = 0) => (b > 0 ? `${Math.round((a / b) * 100)}%` : "–");
 export const gap = (spent: number, target: number) => { const d = sum([spent, -target]); return target <= 0 ? "No target" : Math.abs(d) < 0.05 ? "On target" : `${h(Math.abs(d))} ${d > 0 ? "over" : "under"}`; };
+/** Days worked, of the working days due. Under a filter there is no number due, only days with hours on that work. */
+export const daysText = (d: { worked: number; due: number }) => (d.due ? `${d.worked} of ${d.due}` : String(d.worked));
 const quarter = (n: number) => Math.round(n * 4) / 4;
 const add = (rows: TaskRow[]) => ({ target: rows.reduce((t, r) => t + r.target, 0), spent: sum(rows.map((r) => r.spent)) });
 const csvCell = (v: string | number) => { let t = String(v); if (typeof v === "string" && /^[=+\-@\t\r]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
@@ -38,17 +42,18 @@ export default function Performance({ state, today, onEdit, deptFilter }: { stat
     const rows = exact.map((r) => ({ ...r, target: quarter(r.target) })); // shown to the quarter hour, so each project's tasks add up
     // Hours expected for the day but not given to any task, after an admin changes one and not the other.
     const some = !!(project || work || output), spare = some ? 0 : sum([st.target, -t.target]);
-    return { e, rows, spent: t.spent, target: quarter(some ? t.target : st.target), spare: Math.abs(spare) >= 0.25 ? spare : 0, missing: st.missing };
+    return { e, rows, spent: t.spent, target: quarter(some ? t.target : st.target), spare: Math.abs(spare) >= 0.25 ? spare : 0, missing: st.missing,
+      days: some ? { worked: dates.filter((d) => rows.some((r) => state.time[key(e.id, d, r.task.id)])).length, due: 0, full: 0, half: 0, leave: 0 } : workDays(state, e.id, dates, today) };
   }).filter((x) => !(work || output) || x.rows.length);
   const label = [works.find(([k]) => k === work)?.[1], outputs.find(([k]) => k === output)?.[1]];
   const one = people.find((x) => x.e.id === who);
 
   const download = () => {
-    const out: (string | number)[][] = [["Date", "Department", "Employee", "Project", "Task", "Hours", "Output", "Remarks"]];
+    const out: (string | number)[][] = [["Date", "Department", "Employee", "Project", "Task", "Hours", "Output", "Remarks", "Note on hours", "Day type", "Punch in", "Punch out"]];
     for (const d of dates) for (const { e, rows } of one ? [one] : people) for (const { task: a } of rows) {
-      const k = key(e.id, d, a.id);
-      if (!state.time[k]) continue;
-      out.push([d, deptName(state, e.dept), e.name, state.projects.find((p) => p.id === a.project)!.name, a.name, state.time[k], state.out[k] ? outputText(state.out[k]) : "", state.days[key(e.id, d)]?.remarks ?? ""]);
+      const k = key(e.id, d, a.id), day = state.days[key(e.id, d)];
+      if (!state.time[k] && !state.notes[k]) continue;
+      out.push([d, deptName(state, e.dept), e.name, state.projects.find((p) => p.id === a.project)!.name, a.name, state.time[k] ?? 0, state.out[k] ? outputText(state.out[k]) : "", day?.remarks ?? "", state.notes[k] ?? "", day?.type ?? "", day?.in ? clock(day.in) : "", day?.out ? clock(day.out) : ""]);
     }
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + out.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv" }));
@@ -89,23 +94,26 @@ export default function Performance({ state, today, onEdit, deptFilter }: { stat
   );
 }
 
-export type PersonRow = { e: Employee; rows: TaskRow[]; spent: number; target: number; spare: number; missing: string[] };
+export type PersonRow = { e: Employee; rows: TaskRow[]; spent: number; target: number; spare: number; missing: string[]; days: WorkDays };
 
 function Overview({ state, people, title, onOpen, dates, today, project }: { state: State; people: PersonRow[]; title: string; onOpen: (id: string) => void; dates: string[]; today: string; project: string }) {
   const byProject = state.projects.map((p) => ({ p, ...add(people.flatMap((x) => x.rows.filter((r) => r.task.project === p.id))), who: people.filter((x) => x.rows.some((r) => r.task.project === p.id && r.spent > 0)) }))
     .filter((x) => x.spent > 0 || x.target > 0);
+  const [picked, setPicked] = useState("");
+  const showOutput = (id: string) => { setPicked(id); const wait = document.querySelector<HTMLDetailsElement>("#project-outputs")?.open ? 0 : 400; setFold("project-outputs", true); // a closed section has to finish opening before there is room to scroll
+    setTimeout(() => document.getElementById("project-outputs")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), wait); };
   const pmax = Math.max(1, ...byProject.flatMap((x) => [x.spent, x.target]));
   return (
     <>
       <TeamOverview {...{ state, people, title, onOpen, dates, today, project }} />
-      <h2 className="mb-2 font-semibold">By project</h2>
-      <div className="card"><table className="stack w-full">
+      <Fold id="by-project" title="By project" sub="Hours against target. Choose a project to see its output."><div className="-mx-5 -mb-5"><table className="stack w-full">
         <thead><tr><th className="th">Project</th><th className="th w-2/5">Achieved against target</th><th className="th">Achieved</th><th className="th">Difference</th><th className="th">Who worked on it</th></tr></thead>
         <tbody>{byProject.map((x) => <tr key={x.p.id}>
-          <td className="td"><ProjectTag state={state} id={x.p.id} /></td><td className="td"><Meter logged={x.spent} target={x.target} max={pmax} /></td>
+          <td className="td"><button type="button" className="tag-button" title={`See output for ${x.p.name}`} onClick={() => showOutput(x.p.id)}><ProjectTag state={state} id={x.p.id} /></button></td><td className="td"><Meter logged={x.spent} target={x.target} max={pmax} /></td>
           <td className="td" data-label="Achieved">{pct(x.spent, x.target)}</td><td className="td whitespace-nowrap" data-label="Difference">{gap(x.spent, x.target)}</td>
           <td className="td text-soft">{x.who.map((w) => w.e.name).join(", ") || "No one yet"}</td>
-        </tr>)}</tbody></table></div>
+        </tr>)}</tbody></table></div></Fold>
+      <ProjectOutputs state={state} people={people} items={byProject} picked={picked} onPick={setPicked} onOpen={onOpen} />
     </>
   );
 }
@@ -144,7 +152,7 @@ function Team({ kinds, people, work, output, title, onOpen }: { kinds: State["ou
 export const Missing = ({ days }: { days: string[] }) => !days.length ? <span className="text-soft">None</span>
   : <span className="font-medium text-bad" title={days.map(nice).join("; ")}>{days.length > 2 ? `${days.length} days` : days.map(nice).join("; ")}</span>;
 
-function Person({ state, e, rows, spent, target, spare, missing, dates, today, filtered, onEdit }: PersonRow & { state: State; dates: string[]; today: string; filtered: boolean; onEdit?: Edit }) {
+function Person({ state, e, rows, spent, target, spare, missing, days, dates, today, filtered, onEdit }: PersonRow & { state: State; dates: string[]; today: string; filtered: boolean; onEdit?: Edit }) {
   const [log, setLog] = useState(false);
   const projects = state.projects.map((p) => ({ p, rows: rows.filter((r) => r.task.project === p.id) })).filter((x) => x.rows.length);
   const max = Math.max(1, ...projects.flatMap((x) => { const t = add(x.rows); return [t.spent, t.target]; }));
@@ -153,7 +161,8 @@ function Person({ state, e, rows, spent, target, spare, missing, dates, today, f
   return (
     <>
       <Banner lead={<Avatar name={e.name} dept={e.dept} />} title={e.name} sub={state.depts.some((d) => d.id === e.dept) ? `${deptName(state, e.dept)} department` : deptName(state, e.dept)}
-        stats={[["Target", h(target)], ["Achieved", h(spent)], ["Of target", pct(spent, target)], ["Difference", gap(spent, target)], ["Days not submitted", missing.length || "None"]]} />
+        stats={[["Target", h(target)], ["Achieved", h(spent)], ["Of target", pct(spent, target)], ["Difference", gap(spent, target)],
+          filtered ? ["Days on this work", days.worked] : ["Days worked", daysText(days), [days.half && `${days.half} half`, days.leave && `${days.leave} on leave`].filter(Boolean).join(", ")], ["Days not submitted", missing.length || "None"]]} />
       {missing.length > 0 && <p className="mb-4 text-sm">Not submitted: <Missing days={missing} /></p>}
       {!projects.length && <p className="card p-4 text-sm text-soft">No hours or targets in this period.</p>}
       <div className="space-y-4">{projects.map(({ p, rows }) => { const t = add(rows); return <section key={p.id} aria-label={p.name} className="card overflow-hidden">
@@ -175,8 +184,8 @@ function Person({ state, e, rows, spent, target, spare, missing, dates, today, f
       <button className="btn mt-4" aria-expanded={log} onClick={() => setLog(!log)}>{log ? "Hide daily entries" : "Show daily entries"}</button>
       {log && <ul className="card mt-3 px-4">{shown.map((d) => { const day = state.days[key(e.id, d)]; return <li key={d} className="flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-line py-3 text-sm first:border-0 sm:flex-nowrap">
         <span className="w-24 shrink-0 font-medium">{nice(d)}</span>
-        <span className="w-16 shrink-0">{!day?.submitted ? <span className="font-medium text-bad">Missing</span> : day.type === "Working" ? h(hoursOn(d)) : day.type}</span>
-        <div className="grow max-sm:order-last max-sm:w-full">{rows.map((r) => r.task).filter((a) => state.time[key(e.id, d, a.id)]).map((a) => { const k = key(e.id, d, a.id); return <div key={a.id} className="mb-1.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 sm:grid-cols-[13rem_3.5rem_1fr]"><span>{a.name}</span><span className="text-right font-medium">{h(state.time[k])}</span><OutputList out={state.out[k]} /></div>; })}
+        <span className="w-16 shrink-0">{!day?.submitted ? <span className="font-medium text-bad">Missing</span> : day.type !== "Leave" ? h(hoursOn(d)) : day.type}</span>
+        <div className="grow max-sm:order-last max-sm:w-full">{rows.map((r) => r.task).filter((a) => state.time[key(e.id, d, a.id)] || state.notes[key(e.id, d, a.id)]).map((a) => { const k = key(e.id, d, a.id); return <div key={a.id} className="mb-1.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 sm:grid-cols-[13rem_3.5rem_1fr]"><span>{a.name}<HoursNote text={state.notes[k]} /></span><span className="text-right font-medium">{h(state.time[k] ?? 0)}</span><OutputList out={state.out[k]} /></div>; })}
           {day?.remarks && <p><span className="text-soft">Remarks:</span> {day.remarks}</p>}{day?.improve && <p><span className="text-soft">Improvement areas:</span> {day.improve}</p>}</div>
         {onEdit && <button className="btn max-sm:ml-auto" aria-label={`Edit ${e.name}, ${nice(d)}`} onClick={() => onEdit(e.id, d)}>Edit</button>}
       </li>; })}</ul>}

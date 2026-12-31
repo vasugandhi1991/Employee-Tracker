@@ -1,0 +1,55 @@
+"use client";
+import { useEffect, useState } from "react";
+import { clock, minutesBetween, presence, punchDay, span, type State } from "@/lib/data";
+import { stampNumber, stampTime } from "@/lib/edits";
+import type { ViewProps } from "./App";
+
+/** The time now on the team's clock, for showing only. What gets saved is the server's time. */
+export function useClock(timezone: string) {
+  const read = () => stampTime(stampNumber(new Date(), timezone)), [now, setNow] = useState(read);
+  useEffect(() => { const t = setInterval(() => setNow(read()), 10_000); return () => clearInterval(t); });
+  return now;
+}
+const Power = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M12 3v8M6.8 6.8a7.5 7.5 0 1 0 10.4 0" /></svg>;
+
+/** Pressed once when work starts and once when it ends. */
+export default function Punch({ state, emp, today, save, onSaved }: Pick<ViewProps, "state" | "today" | "save"> & { emp: string; onSaved: (m: string) => void }) {
+  const now = useClock(state.settings.timezone), at = presence(state, emp, today, now), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const late = at.in && punchDay(state, emp, today, now) !== today;
+  const press = async (out: boolean) => {
+    if (busy || (out && at.out && !confirm(`Replace your ${clock(at.out)} punch out with the time now?`))) return;
+    setBusy(true); setError("");
+    const r = await save({ kind: "punch", emp, out });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    const after = presence(r.sheet.state, emp, today, stampTime(stampNumber(new Date(), state.settings.timezone)));
+    onSaved(out ? `Punched out at ${clock(after.out ?? now)}.` : `Punched in at ${clock(after.in ?? now)}.`);
+  };
+  return (
+    <section aria-label="Punch in and out" className="card punch mb-4" data-is={at.is}>
+      <div className="min-w-0">
+        <p className="flex items-center gap-2 text-sm"><i className="dot" data-is={at.is} />{at.is === "active" ? `Working since ${clock(at.in!)}${late ? " yesterday" : ""}` : at.is === "finished" ? "Finished for the day" : at.is === "leave" ? "On leave today" : "Not started yet"}</p>
+        <p className="num mt-1 text-3xl leading-tight font-medium tracking-tight">{at.in ? span(minutesBetween(at.in, at.out ?? now)) : clock(now)}</p>
+        {at.out && <p className="num text-sm text-soft">{clock(at.in!)} to {clock(at.out)}</p>}
+        {error && <p role="alert" className="mt-1 text-sm font-medium text-bad">{error}</p>}
+      </div>
+      {at.is === "finished" ? <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => press(true)}>{busy ? "Saving…" : "Punch out again"}</button>
+        : <button type="button" className={`btn ${at.is === "active" ? "btn-stop" : "btn-main"} btn-punch`} disabled={busy} onClick={() => press(at.is === "active")}><Power />{busy ? "Saving…" : at.is === "active" ? "Punch out" : "Punch in"}</button>}
+    </section>
+  );
+}
+
+const ORDER = { active: 0, finished: 1, offline: 2, leave: 3 }, WORDS = { active: "Active", finished: "Finished", offline: "Offline", leave: "On leave" };
+/** Who is working right now, from their punches. */
+export function RightNow({ state, today }: { state: State; today: string }) {
+  const now = useClock(state.settings.timezone);
+  const team = state.employees.filter((e) => !e.left || today <= e.left).map((e) => ({ e, at: presence(state, e.id, today, now) })).sort((a, b) => ORDER[a.at.is] - ORDER[b.at.is]);
+  const count = (is: keyof typeof ORDER) => team.filter((x) => x.at.is === is).length;
+  return (
+    <section className="card mb-6 p-5" aria-labelledby="right-now">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4"><h2 id="right-now">Right now</h2><p className="num text-sm text-soft">{(Object.keys(ORDER) as (keyof typeof ORDER)[]).filter((k) => k !== "leave" || count(k)).map((k) => `${count(k)} ${WORDS[k].toLowerCase()}`).join(", ")}</p></div>
+      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{team.map(({ e, at }) => <li key={e.id} className="now" data-is={at.is}><i className="dot" data-is={at.is} />
+        <span className="min-w-0"><span className="block truncate text-sm font-medium">{e.name}</span><span className="num block text-[.8125rem] text-soft">{at.is === "active" ? `Active, in ${clock(at.in!)}` : at.is === "finished" ? `Finished ${clock(at.out!)}` : WORDS[at.is]}</span></span></li>)}</ul>
+    </section>
+  );
+}

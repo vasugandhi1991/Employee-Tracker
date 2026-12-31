@@ -2,6 +2,8 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth, TEST_COOKIE, testLogin } from "@/lib/auth";
+import type { Change } from "@/lib/changes";
+import { change, type Saved } from "@/lib/source";
 
 export async function signIn() {
   if (!auth) redirect("/");
@@ -18,3 +20,5 @@ export async function signInAs(form: FormData) {
   (await cookies()).set(TEST_COOKIE, String(form.get("email") ?? ""), { httpOnly: true, sameSite: "lax", path: "/" });
   redirect("/");
 }
+/** The one way the browser saves anything. All checks are in change(). */
+export async function save(c: Change): Promise<Saved> { return change(c); }

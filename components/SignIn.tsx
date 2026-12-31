@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import ThemeToggle from "./ThemeToggle";
 import { signIn, signInAs, signOut } from "@/app/actions";
 
 function Frame({ title, children }: { title: string; children: ReactNode }) {
-  return <main className="mx-auto max-w-md px-4 py-16">
+  return <main className="mx-auto max-w-md px-4 py-16"><div className="fixed top-4 right-4"><ThemeToggle /></div>
     {/* eslint-disable-next-line @next/next/no-img-element */}
     <p className="mb-6 flex items-center justify-center gap-3"><img src="/logo.svg" alt="SparkupReach" width={105} height={48} /><span className="wordmark">Worktrack</span></p>
     <div className="banner banner-tall !mb-0 !rounded-b-none"><h1>{title}</h1></div>
