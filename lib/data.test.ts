@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addDays, addOutput, emptyDay, key, loggedOn, metricTotals, monday, monthDates, monthsFor, monthSummary, outputName, periodStats, seed, setSchedule, spreadWeek, sum, targetOn, tasksOn, taskSummary, teamOutputs, outputType, range, totals, weekday } from "./data.ts";
+import { addDays, addOutput, emptyDay, key, loggedOn, metricTotals, monday, monthDates, monthsFor, monthSummary, outputName, periodStats, planFor, seed, setSchedule, spreadWeek, sum, targetOn, tasksOn, taskSummary, teamOutputs, outputType, range, totals, weekday } from "./data.ts";
 const T = "2026-12-30"; // a Wednesday
 test("targets match the responsibilities sheet", () => {
   const s = seed(T);
@@ -37,6 +37,21 @@ test("output belongs to tasks and adds up by project", () => {
 test("a removed task stays visible only on days that hold its hours", () => {
   const s = seed(T), a = s.activities.find((x) => x.emp === "ronit")!; a.removed = T;
   assert.ok(tasksOn(s, "ronit", "2026-12-29").includes(a)); assert.ok(!tasksOn(s, "ronit", T).includes(a));
+});
+test("a task removed today can still be filled in for yesterday", () => {
+  const s = seed(T), a = s.activities.find((x) => x.emp === "piyush")!; a.removed = T;
+  delete s.time[key("piyush", "2026-12-29", a.id)];
+  assert.ok(tasksOn(s, "piyush", "2026-12-29").includes(a));
+});
+test("someone with no working hours is expected to do nothing", () => {
+  const s = seed(T); s.employees.push({ id: "new", name: "New", dept: "tech" });
+  assert.equal(targetOn(s, "new", T), 0); assert.deepEqual(periodStats(s, "new", "2026-12-01", T, T), { logged: 0, target: 0, missing: [] });
+  assert.deepEqual(taskSummary(s, "new", [T], T), []);
+});
+test("days before a person's first schedule are never missed", () => {
+  const s = seed(T); s.days = {}; s.time = {}; s.schedules = s.schedules.map((x) => ({ ...x, from: "2026-12-29" }));
+  assert.deepEqual(periodStats(s, "piyush", "2026-12-01", T, T), { logged: 0, target: 9.5, missing: ["2026-12-29"] });
+  assert.equal(sum(planFor(s, "piyush", "2026-12-01").week), 57);
 });
 test("month summary covers the whole month and matches the days", () => {
   const s = seed(T); // December 2026 has 27 days that are not Sundays
@@ -88,8 +103,8 @@ test("team output adds everyone up across brands, spellings and departments", ()
   const people = [
     { id: "nikhil", rows: [{ qty: { "Feviseal AI reels": 3, "Fevikwik AI reels": 2, "Feviseal carousels": 1 } }] },
     { id: "vansh", rows: [{ qty: { "Araldite AI reels": 7 } }] }, { id: "piyush", rows: [{ qty: { "ai reels": 3 } }] }];
-  const [reels, carousels] = teamOutputs(people);
+  const kinds = seed(T).outputTypes, [reels, carousels] = teamOutputs(people, kinds);
   assert.equal(reels.name, "AI reels"); assert.equal(reels.total, 15);
   assert.deepEqual(reels.by, { nikhil: 5, vansh: 7, piyush: 3 }); assert.equal(carousels.total, 1);
-  assert.equal(outputType("Other posts/designs"), "Posts/designs"); assert.equal(outputType("Other reels"), "Other reels");
+  assert.equal(outputType("Other posts/designs", kinds), "Posts/designs"); assert.equal(outputType("Other reels", kinds), "Other reels"); assert.equal(outputType("brand new", kinds), "Brand new");
 });

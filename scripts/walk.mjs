@@ -20,7 +20,7 @@ await js("document.querySelector('.person-card:nth-child(3)').click()"); await s
 await js("B('Daily')"); await shot("daily",1300); await js("B('Edit day')"); await shot("daydialog",800); await js("B('Next: add output')"); await shot("dayoutput",900); await js("B('Close')");
 await js("B('Working hours')"); await shot("hours",1050);
 await go("/?view=employee"); await js("S(F('Department'),'design')"); await sleep(400); await js("B('Add task')"); await shot("task",800); await js("B('Cancel')"); await sleep(300);
-await js("[...document.querySelectorAll('.pick[data-step]')][1].click()"); await shot("output",1700);
+await js("[...document.querySelectorAll('.step')][1].click()"); await shot("output",1700);
 await js("B('Monthly summary')"); await shot("month",1200);
 await js("B('Log my day')"); await sleep(400);
 console.log("saving:", await js("const i=[...document.querySelectorAll('td input')][0];const was=i.value;S(i,'5');B('Next: add output');await new Promise(r=>setTimeout(r,500));const b=[...document.querySelectorAll('.save-bar button')];b.at(-1).click();await new Promise(r=>setTimeout(r,700));return [was,b.map(x=>x.textContent),document.querySelector('[role=status]')?.textContent,document.querySelector('[role=alert]')?.textContent]"));

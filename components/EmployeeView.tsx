@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
-import { addDays, h, key, loggedOn, monday, nice, periodStats, scheduleFor, sum, targetOn } from "@/lib/data";
+import { dayOpen } from "@/lib/access";
+import { addDays, h, key, loggedOn, monday, nice, periodStats, planFor, sum, targetOn } from "@/lib/data";
 import type { ViewProps } from "./App";
 import EntryForm from "./EntryForm";
 import MonthSummary from "./MonthSummary";
-import { Banner, Nav } from "./ui";
+import { Banner, Nav, Toast } from "./ui";
 
 export default function EmployeeView({ emp, ...p }: ViewProps & { emp: string }) {
   const { state, today } = p;
@@ -13,33 +14,36 @@ export default function EmployeeView({ emp, ...p }: ViewProps & { emp: string })
   const [msg, setMsg] = useState("");
   const person = state.employees.find((e) => e.id === emp)!;
   const week = periodStats(state, emp, monday(today), today, today);
-  const weekly = sum(scheduleFor(state, emp, today).week);
-  const locked = date < addDays(today, -1) && !state.days[key(emp, date)]?.unlocked;
+  const weekly = sum(planFor(state, emp, today).week);
+  const locked = !dayOpen(state, emp, date, today);
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   return (
     <div className="mx-auto max-w-5xl">
       <Nav label="Your views" items={[["day", "Log my day"], ["month", "Monthly summary"]]} current={tab} onPick={(id) => { if (id !== tab && p.leave()) { p.dirty.current = false; setTab(id); setMsg(""); } }} />
       {tab === "month" ? <MonthSummary state={state} emp={emp} today={today} /> : <>
       <Banner title={`Hi ${person.name}, log your day`} sub={`This week so far: ${h(week.logged)} logged. Your weekly hours are ${h(weekly)}.`}>
-        {weekly > 0 && <div className="w-64 shrink-0" aria-hidden><p className="text-right text-3xl font-medium tracking-tight">{Math.round((week.logged / weekly) * 100)}% <span className="text-sm tracking-normal">of your week</span></p>
-          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/60"><div className="h-full rounded-full bg-ink" style={{ width: `${Math.min(100, (week.logged / weekly) * 100)}%` }} /></div></div>}
+        {weekly > 0 && <div className="w-full sm:w-64" aria-hidden><p className="num text-3xl sm:text-right font-medium tracking-tight">{Math.round((week.logged / weekly) * 100)}% <span className="text-sm tracking-normal">of your week</span></p>
+          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/60"><div className="grow h-full origin-left rounded-full bg-ink" style={{ width: `${Math.min(100, (week.logged / weekly) * 100)}%` }} /></div></div>}
       </Banner>
-      <div className="grid grid-cols-7 gap-2">
+      <div className="grid grid-cols-7 gap-1 sm:gap-2">
         {days.map((d) => {
           const day = state.days[key(emp, d)];
           const text = day?.submitted ? (day.type === "Working" ? h(loggedOn(state, emp, d)) : day.type) : targetOn(state, emp, d) === 0 ? "Off" : d === today ? "To do" : "Missing";
-          return <button key={d} data-state={day?.submitted ? "done" : text} aria-pressed={d === date} onClick={() => { if (d !== date && p.leave()) { p.dirty.current = false; setDate(d); setMsg(""); } }}
-            className={`pick min-h-14 cursor-pointer rounded-lg border px-1 py-2 text-center text-xs ${d === date ? "border-brand bg-tint ring-1 ring-brand" : "border-line bg-panel hover:bg-wash"}`}>
-            <span className="block font-medium">{d === today ? "Today" : nice(d)}</span>
+          const goal = targetOn(state, emp, d), done = loggedOn(state, emp, d);
+          return <button key={d} aria-label={`${d === today ? "Today" : nice(d)}, ${text}`} data-state={day?.submitted ? "done" : text} aria-pressed={d === date} onClick={() => { if (d !== date && p.leave()) { p.dirty.current = false; setDate(d); setMsg(""); } }}
+            className="pick day num">
+            {d === today ? "Today" : nice(d).slice(0, 3)}<strong>{Number(d.slice(8))}</strong>
             <span className={text === "Missing" ? "font-medium text-bad" : "text-soft"}>{text}</span>
+            <span className="fill">{done > 0 && <i className="grow" style={{ width: `${goal > 0 ? Math.min(100, (done / goal) * 100) : 100}%` }} />}</span>
           </button>;
         })}
       </div>
-      <p role="status" className="mt-4 text-sm font-medium text-good empty:hidden">{msg}</p>
-      <h2 className="mt-4 mb-3 font-semibold">{nice(date)}</h2>
-      {locked && <p className="mb-3 rounded-lg bg-note p-3 text-sm">This day is locked. You can edit today and yesterday. Ask your admin to unlock it.</p>}
+      <Toast msg={msg} onDone={() => setMsg("")} />
+      <div key={date} className="fade">
+      <h2 className="mt-6 mb-3 !text-xl">{nice(date)}</h2>
+      {locked && <p className="mb-3 rounded-lg bg-note p-3 text-sm">This day is locked. You can edit {["today", "today and yesterday"][state.settings.editDays] ?? `today and the ${state.settings.editDays} days before`}. Ask your admin to unlock it.</p>}
       <EntryForm key={date} state={state} setState={p.setState} dirty={p.dirty} emp={emp} date={date} locked={locked} onSaved={setMsg} />
-      </>}
+      </div></>}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 // Prototype data layer. Everything lives in the browser; Phase 2 swaps this for Google Sheets.
 // The maps below mirror the planned tabs: time = Time Log, out = Output Log, days = Day Status.
 export type Dept = { id: string; name: string };
-export type Employee = { id: string; name: string; dept: string };
+export type Employee = { id: string; name: string; dept: string; /** Last day at work. */ left?: string };
 /** A project is offered only to the departments that work on it. */
-export type Project = { id: string; name: string; depts: string[] };
+export type Project = { id: string; name: string; depts: string[]; /** Date it was removed. */ removed?: string };
 /** A task given to one person. Admins set the target; metrics are the results counted for it. */
 export type Activity = { id: string; emp: string; project: string; name: string; target: number; metrics: string[]; /** Date it was removed. */ removed?: string };
 /** Working hours Mon..Sun, in force from a date until the next schedule for that person. */
@@ -14,12 +14,18 @@ export type Day = { type: DayType; lunch: number; remarks: string; improve: stri
 /** One result. An empty metric is a note only, with no quantity. */
 export type Line = { metric: string; qty: number; note: string };
 export type Output = { lines: Line[] };
+/** Rules from the sheet's Settings tab. */
+export type Settings = { /** First day tracked, or empty for no limit. */ start: string; timezone: string; lunch: number; /** Days back an employee can edit. */ editDays: number; /** Behind means under this share of target. */ behind: number; /** Whether managers can correct their team, not only view it. */ managersEdit: boolean };
+export const DEFAULTS: Settings = { start: "", timezone: "Asia/Kolkata", lunch: 0.75, editDays: 1, behind: 0.9, managersEdit: false };
 export type State = {
+  settings: Settings;
   depts: Dept[];
   employees: Employee[]; projects: Project[]; activities: Activity[]; schedules: Schedule[];
   time: Record<string, number>; out: Record<string, Output>; days: Record<string, Day>;
   /** Reference list of output names for each department. Employees can add to their own. */
   outputs: Record<string, string[]>;
+  /** The kind of each output without its brand, by nameKey, so "Feviseal AI reels" and "AI reels" count together. */
+  outputTypes: Record<string, string>;
 };
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -35,14 +41,27 @@ export const nice = (s: string) => parse(s).toLocaleDateString("en-IN", { weekda
 export const sum = (a: number[]) => Math.round(a.reduce((x, y) => x + y, 0) * 100) / 100;
 export const h = (n: number) => `${Math.round(n * 100) / 100}h`;
 
-export const emptyDay = (): Day => ({ type: "Working", lunch: 0.75, remarks: "", improve: "", submitted: false, edits: [] });
+/** Today's date in the team's timezone, whatever the computer is set to. */
+export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+export const gone = (e: Pick<Employee, "left">, date: string) => !!e.left && date > e.left;
 
+export const emptyDay = (lunch = DEFAULTS.lunch): Day => ({ type: "Working", lunch, remarks: "", improve: "", submitted: false, edits: [] });
+
+const schedulesOf = (s: State, emp: string) => s.schedules.filter((x) => x.emp === emp).sort((a, b) => a.from.localeCompare(b.from));
+/** Hours in force on a date. Before a person's first schedule, or with none set, nothing is expected of them. */
 export function scheduleFor(s: State, emp: string, date: string): Schedule {
-  const mine = s.schedules.filter((x) => x.emp === emp).sort((a, b) => a.from.localeCompare(b.from));
-  return mine.filter((x) => x.from <= date).pop() ?? mine[0];
+  return schedulesOf(s, emp).filter((x) => x.from <= date).pop() ?? { emp, from: date, week: [0, 0, 0, 0, 0, 0, 0] };
 }
-/** Expected hours on a date. Leave and holidays expect nothing. */
+/** The hours to show when setting them: those in force, or the first ones to come. */
+export function planFor(s: State, emp: string, date: string): Schedule {
+  const mine = schedulesOf(s, emp);
+  return mine.length && mine[0].from > date ? mine[0] : scheduleFor(s, emp, date);
+}
+/** Founders belong to no single department. */
+export const deptName = (s: State, id: string) => s.depts.find((d) => d.id === id)?.name ?? "All departments";
+/** Expected hours on a date. Leave, holidays, days before tracking began and days after someone left expect nothing. */
 export function targetOn(s: State, emp: string, date: string) {
+  if (date < s.settings.start || s.employees.some((e) => e.id === emp && gone(e, date))) return 0;
   const day = s.days[key(emp, date)];
   if (day?.submitted && day.type !== "Working") return 0;
   return scheduleFor(s, emp, date).week[weekday(date)];
@@ -81,28 +100,23 @@ export function outputName(list: string[], typed: string) {
   return list.find((x) => x.toLowerCase() === clean.toLowerCase()) ?? (clean && clean[0].toUpperCase() + clean.slice(1));
 }
 export const addOutput = (s: State, dept: string, name: string): State =>
-  s.outputs[dept].includes(name) ? s : { ...s, outputs: { ...s.outputs, [dept]: [...s.outputs[dept], name] } };
+  s.outputs[dept]?.includes(name) ? s : { ...s, outputs: { ...s.outputs, [dept]: [...(s.outputs[dept] ?? []), name] } };
 /** Quantities by measure; several lines of the same kind add together. */
 export function totals(lines: Line[], into: Record<string, number> = {}) {
   for (const l of lines) if (l.metric && l.qty) into[l.metric] = (into[l.metric] ?? 0) + l.qty;
   return into;
 }
-const BRANDS = ["Feviseal", "Fevikwik", "Araldite", "Cleaners", "Ashu Gandhi", "NST"];
-/** The kind of output without its brand, so "Feviseal AI reels" and "AI reels" count together. */
-export function outputType(name: string) {
-  const brand = BRANDS.find((b) => name.toLowerCase().startsWith(b.toLowerCase() + " "));
-  const rest = brand ? name.slice(brand.length + 1).trim() : name === "Other posts/designs" ? "posts/designs" : name;
-  return rest[0].toUpperCase() + rest.slice(1);
-}
+/** The kind of an output. One the list doesn't know is its own kind. */
+export const outputType = (name: string, types: State["outputTypes"]) => types[nameKey(name)] ?? name[0].toUpperCase() + name.slice(1);
 /** Names typed by different people match whatever their capitals or spacing. */
 export const nameKey = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 type Tally = { name: string; total: number; by: Record<string, number> };
 /** What several people produced together: one entry per kind of output, with each person's share and the brand split. */
-export function teamOutputs(people: { id: string; rows: { qty: Record<string, number> }[] }[]) {
+export function teamOutputs(people: { id: string; rows: { qty: Record<string, number> }[] }[], kinds: State["outputTypes"]) {
   const types = new Map<string, Tally & { parts: Map<string, Tally> }>();
   const count = (t: Tally, id: string, n: number) => { t.total += n; t.by[id] = (t.by[id] ?? 0) + n; };
   for (const { id, rows } of people) for (const row of rows) for (const [name, n] of Object.entries(row.qty)) {
-    const type = outputType(name), k = nameKey(type), pk = nameKey(name);
+    const type = outputType(name, kinds), k = nameKey(type), pk = nameKey(name);
     if (!types.has(k)) types.set(k, { name: type, total: 0, by: {}, parts: new Map() });
     const t = types.get(k)!;
     if (!t.parts.has(pk)) t.parts.set(pk, { name, total: 0, by: {} });
@@ -149,9 +163,9 @@ export function monthsFor(s: State, emp: string, today: string) {
   const seen = Object.keys(s.days).filter((k) => k.startsWith(emp + "|")).map((k) => monthOf(k.split("|")[1]));
   return [...new Set([monthOf(today), ...seen])].sort().reverse();
 }
-/** Tasks to show on a date: current ones, plus removed ones that still hold hours that day. */
+/** Tasks to show on a date: those not yet removed by then, plus removed ones that still hold hours that day. */
 export const tasksOn = (s: State, emp: string, date: string) =>
-  s.activities.filter((a) => a.emp === emp && (!a.removed || s.time[key(emp, date, a.id)]));
+  s.activities.filter((a) => a.emp === emp && (!a.removed || date < a.removed || s.time[key(emp, date, a.id)]));
 export function metricTotals(s: State, emp: string, dates: string[], project = "") {
   const t: Record<string, number> = {};
   for (const a of s.activities) if (a.emp === emp && (!project || a.project === project))
@@ -203,6 +217,10 @@ const SAMPLE_TECH: Row[] = [
   ["techsample", "product", "Testing and release", 1, ["Tests completed", "Releases shipped"]], ["techsample", "internal", "Meetings and misc", 0.5, MEET],
 ];
 
+const BRANDS = ["Feviseal", "Fevikwik", "Araldite", "Cleaners", "Ashu Gandhi", "NST", "Other"];
+const sampleType = (name: string) => { const b = BRANDS.find((x) => name.startsWith(x + " ") && (x !== "Other" || name === "Other posts/designs")), t = b ? name.slice(b.length + 1) : name; return t[0].toUpperCase() + t.slice(1); };
+
+/** Invented data, shown when there is no sheet to read. */
 export function seed(today: string): State {
   const depts: Dept[] = [{ id: "pidilite", name: "Pidilite" }, { id: "design", name: "Design" }, { id: "tech", name: "Tech" }];
   const team = (dept: string, names: string[]) => names.map((name) => ({ id: name.toLowerCase(), name, dept }));
@@ -232,7 +250,8 @@ export function seed(today: string): State {
     return { emp: e.id, from: start, week: spreadWeek([1, 1, 1, 1, 1, 1, 0], t * 6) };
   });
   const outputs = Object.fromEntries(depts.map((d) => [d.id, [...new Set(activities.filter((a) => employees.find((e) => e.id === a.emp)!.dept === d.id).flatMap((a) => a.metrics))]]));
-  const s: State = { depts, employees, projects, activities, schedules, time: {}, out: {}, days: {}, outputs };
+  const outputTypes = Object.fromEntries(Object.values(outputs).flat().map((n) => [nameKey(n), sampleType(n)]));
+  const s: State = { settings: DEFAULTS, outputTypes, depts, employees, projects, activities, schedules, time: {}, out: {}, days: {}, outputs };
   let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
   for (const d of range(start, today)) employees.forEach((e, i) => {
     if (weekday(d) === 6) return;

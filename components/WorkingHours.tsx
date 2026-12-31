@@ -1,21 +1,21 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { addDays, DAYS, h, monday, nice, scheduleFor, setSchedule, spreadWeek, sum, taskTarget } from "@/lib/data";
+import { addDays, DAYS, gone, h, monday, nice, planFor, setSchedule, spreadWeek, sum } from "@/lib/data";
 import type { ViewProps } from "./App";
 import { Avatar, Banner, ProjectTag } from "./ui";
 
 export default function WorkingHours(p: ViewProps & { deptFilter: ReactNode; onSaved: (m: string) => void }) {
-  const [emp, setEmp] = useState(p.state.employees[0].id);
+  const team = p.state.employees.filter((e) => !gone(e, p.today)), [emp, setEmp] = useState(team[0]?.id);
   return (
     <>
       <Banner title="Set working hours" sub="Set the hours you expect from each person. To correct hours already logged, use Edit in Daily or Performance.">{p.deptFilter}</Banner>
-      <div className="mb-4 grid gap-2 sm:grid-cols-4">
-        {p.state.employees.map((e) => <button key={e.id} aria-pressed={e.id === emp} onClick={() => { if (e.id !== emp && p.leave()) { p.dirty.current = false; setEmp(e.id); p.onSaved(""); } }}
-          className={`pick flex cursor-pointer items-center gap-3 rounded-lg border p-3 text-left text-sm ${e.id === emp ? "border-brand bg-tint ring-1 ring-brand" : "border-line bg-panel hover:bg-wash"}`}>
-          <Avatar name={e.name} dept={e.dept} /><span><span className="block font-medium">{e.name}</span><span className="text-soft">{h(sum(scheduleFor(p.state, e.id, p.today).week))} a week</span></span>
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {team.map((e) => <button key={e.id} aria-pressed={e.id === emp} onClick={() => { if (e.id !== emp && p.leave()) { p.dirty.current = false; setEmp(e.id); p.onSaved(""); } }}
+          className="pick flex items-center gap-3 p-3 text-left text-sm">
+          <Avatar name={e.name} dept={e.dept} /><span><span className="block font-medium">{e.name}</span><span className="text-soft">{h(sum(planFor(p.state, e.id, p.today).week))} a week</span></span>
         </button>)}
       </div>
-      <Editor key={emp} emp={emp} {...p} />
+      {emp ? <Editor key={emp} emp={emp} {...p} /> : <p className="card p-4 text-sm text-soft">No one is in this department yet.</p>}
     </>
   );
 }
@@ -23,11 +23,11 @@ export default function WorkingHours(p: ViewProps & { deptFilter: ReactNode; onS
 function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { emp: string; onSaved: (m: string) => void }) {
   const person = state.employees.find((e) => e.id === emp)!;
   const acts = state.activities.filter((a) => a.emp === emp && !a.removed);
-  const start = scheduleFor(state, emp, today).week;
+  const plan = planFor(state, emp, today), start = plan.week;
   const [week, setWeek] = useState(start.map(String));
   const [total, setTotal] = useState(String(sum(start)));
-  const [from, setFrom] = useState(monday(today));
-  const [split, setSplit] = useState<Record<string, string>>(() => Object.fromEntries(acts.map((a) => [a.id, String(sum([taskTarget(state, a, today)]))])));
+  const [from, setFrom] = useState(plan.from > today ? plan.from : monday(today));
+  const [split, setSplit] = useState<Record<string, string>>(() => Object.fromEntries(acts.map((a) => [a.id, String(sum([plan.split?.[a.id] ?? a.target]))])));
   const [error, setError] = useState("");
   const touch = () => { dirty.current = true; setError(""); };
   const n = (v: string) => (v.trim() ? Number(v) : 0);
@@ -51,7 +51,7 @@ function Editor({ emp, state, setState, today, dirty, onSaved }: ViewProps & { e
     dirty.current = false; onSaved(`Saved ${person.name}'s working hours: ${h(sum(w))} a week from ${nice(from)}.`);
   };
   return (
-    <form onSubmit={save} noValidate className="card p-4">
+    <form onSubmit={save} noValidate className="card p-5">
       <h2 className="font-semibold">{person.name}</h2>
       <fieldset className="mt-3"><legend className="text-sm text-soft">Hours for each day, without lunch</legend>
         <div className="mt-2 grid grid-cols-4 gap-3 sm:grid-cols-8">
