@@ -1,11 +1,12 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { dayStamp } from "@/lib/changes";
-import { addDays, emptyDay, h, key, loggedOn, outputName, nice, scheduleFor, SHARE, shareOf, monthOf, monthSummary, sum, tasksOn, taskTarget, todayIn, totals, weekday, type Activity, type Day, type DayType } from "@/lib/data";
+import { addDays, emptyDay, h, key, loggedOn, outputName, nice, scheduleFor, SHARE, shareOf, monthOf, monthSummary, sum, tasksOn, taskTarget, totals, weekday, type Activity, type Day, type DayType } from "@/lib/data";
+import { unlogged } from "@/lib/insight";
 import type { ViewProps } from "./App";
 import DayPies from "./DayPies";
 import TaskDialog from "./TaskDialog";
-import { Check, ProjectTag, toneOf } from "./ui";
+import { Check, ProjectTag } from "./ui";
 
 type Props = Omit<ViewProps, "leave" | "today"> & { emp: string; date: string; locked?: boolean; director?: boolean; onSaved: (msg: string) => void };
 type Draft = { items: { metric: string; qty: string; note: string }[]; note: string };
@@ -13,14 +14,13 @@ const num = (v: string | undefined) => (v?.trim() ? Number(v) : 0);
 const str = (n: number | undefined) => (n ? String(n) : "");
 const NEW = "\u0000new"; // can never be a real output name
 
-/** One day in two steps: Input (hours for each task), then Output (what each task produced). */
+/** One day on one list. Hours for a task open the place to say what it produced; everything less common is behind More. */
 export default function EntryForm({ state, save, emp, date, locked, director, dirty, onSaved }: Props) {
   const person = state.employees.find((e) => e.id === emp)!;
   const tasks = tasksOn(state, emp, date);
   const outputs = state.outputs[person.dept] ?? []; // this department's reference list
   const projectName = (a: Activity) => state.projects.find((p) => p.id === a.project)!.name;
   const saved: Day = state.days[key(emp, date)] ?? emptyDay(state.settings.lunch);
-  const [step, setStep] = useState<"input" | "output">("input");
   const [day, setDay] = useState({ ...saved, lunch: String(saved.lunch) });
   const [hours, setHours] = useState<Record<string, string>>(() => Object.fromEntries(tasks.map((a) => [a.id, str(state.time[key(emp, date, a.id)])])));
   const [about, setAbout] = useState<Record<string, string>>(() => Object.fromEntries(tasks.map((a) => [a.id, state.notes[key(emp, date, a.id)] ?? ""])));
@@ -31,6 +31,11 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
   const [lists, setLists] = useState<Record<string, string[]>>({}); // usual outputs changed here, saved with the day
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<Activity | "new" | null>(null);
+
+  const [shown, setShown] = useState(() => tasks.filter((a) => state.time[key(emp, date, a.id)] || state.notes[key(emp, date, a.id)]).map((a) => a.id)); // tasks with no target that belong on this day's list
+  const [first] = useState(() => tasks.map((a) => a.id)); // a task added since then goes straight on the list
+  const [more, setMore] = useState<string[]>([]);
+  useEffect(() => { if (error?.task) document.getElementById(`task-${error.task}`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }, [error]);
 
   const month = monthSummary(state, emp, monthOf(date));
   const monthCell = (a: Activity) => { const r = month.find((x) => x.task.id === a.id); return !r ? "0h" : r.target ? `${h(r.spent)} of ${h(r.target)}` : h(r.spent); };
@@ -88,18 +93,11 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
     const empty = worked.find((a) => !hasOutput(a));
     return empty ? { text: `Add output for ${empty.name}. If there was none, say why in the note.`, task: empty.id } : null;
   };
-  const go = (s: "input" | "output") => {
-    const e = s === "output" && !locked ? checkInput() : null;
-    setError(e); if (!e) setStep(s);
-  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    if (working) {
-      const a = checkInput(); if (a) { setStep("input"); return setError(a); }
-      if (step === "input") return go("output");
-      const b = checkOutput(); if (b) return setError(b);
-    }
+    const wrong = working ? checkInput() ?? checkOutput() : null;
+    if (wrong) return setError(wrong);
     setBusy(true); setError(null);
     const r = await save({ kind: "day", emp, date, base, type: day.type, lunch: working ? num(day.lunch) : 0, remarks: day.remarks, improve: day.improve,
       lists: working ? Object.fromEntries(Object.entries(lists).filter(([id]) => tasks.some((a) => a.id === id))) : {},
@@ -111,87 +109,83 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
     dirty.current = false;
     onSaved(`Saved ${person.name}'s entry for ${nice(date)}.`);
   };
-  const last = !working || step === "output";
+  const planned = tasks.filter((a) => taskTarget(state, a, date) > 0 || shown.includes(a.id) || !first.includes(a.id)), list = planned.length ? planned : tasks, others = tasks.filter((a) => !list.includes(a));
+  const extra = working ? unlogged(saved, num(day.lunch) || 0, total) : 0;
+  const waiting = worked.filter((a) => !hasOutput(a)).length;
+  const step = (a: Activity, by: number) => { setHours({ ...hours, [a.id]: str(Math.min(24, Math.max(0, Math.round(((num(hours[a.id]) || 0) + by) * 100) / 100))) }); touch(); };
+  const row = (a: Activity) => {
+    const d = draft(a), on = num(hours[a.id]) > 0, done = on && hasOutput(a), open = more.includes(a.id), at = `${a.name}, ${projectName(a)}`, goal = targetOf(a) * share;
+    const said = [about[a.id]?.trim(), ...d.items.filter((x) => x.note.trim()).map((x) => `${x.metric}: ${x.note.trim()}`)].filter(Boolean);
+    const item = (x: Draft["items"][number], p: Partial<Draft["items"][number]>) => change(a, { items: d.items.map((y) => (y.metric === x.metric ? { ...y, ...p } : y)) });
+    return <li key={a.id} id={`task-${a.id}`} className="entry" data-state={done ? "done" : on ? "open" : undefined} data-wrong={error?.task === a.id || undefined}>
+      <div className="entry-top">
+        <i className="entry-mark" aria-hidden>{done && <Check size={14} />}</i>
+        <div className="min-w-0 grow"><p className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><span className="font-medium">{a.name}</span><ProjectTag state={state} id={a.project} /></p>
+          <p className="num mt-0.5 text-[.8125rem] text-soft">{goal > 0 ? `${h(goal)} planned${day.type === "Half" ? " for a half day" : ""}` : "No target"}</p></div>
+        <div className="stepper"><button type="button" aria-label={`Half an hour less, ${at}`} disabled={!on} onClick={() => step(a, -0.5)}>−</button>
+          <input inputMode="decimal" placeholder="0" aria-label={`${at}, hours`} value={hours[a.id] ?? ""} onChange={(e) => { setHours({ ...hours, [a.id]: e.target.value }); touch(); }} /><span aria-hidden>h</span>
+          <button type="button" aria-label={`Half an hour more, ${at}`} onClick={() => step(a, 0.5)}>+</button></div>
+        <button type="button" className="entry-toggle" aria-expanded={open} aria-label={`More for ${at}`} title="Target, notes and task settings" onClick={() => setMore(open ? more.filter((x) => x !== a.id) : [...more, a.id])}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m6 9 6 6 6-6" /></svg></button>
+      </div>
+      {on && <div className="entry-body fade">
+        <div className="made-grid">
+          {d.items.map((x) => <div key={x.metric}><label htmlFor={`qty-${a.id}-${x.metric}`}>{x.metric}</label>
+            <input id={`qty-${a.id}-${x.metric}`} className="field num" inputMode="numeric" placeholder="0" aria-label={`${at}, ${x.metric}`} value={x.qty} onChange={(e) => item(x, { qty: e.target.value })} /></div>)}
+          {naming?.task !== a.id && <div><label htmlFor={`add-${a.id}`}>{d.items.length ? "Something else" : "What did it produce?"}</label>
+            <select id={`add-${a.id}`} className="field" aria-label={`Add output to ${at}`} value="" onChange={(e) => (e.target.value === NEW ? setNaming({ task: a.id, text: "" }) : addTo(a, e.target.value))}>
+              <option value="" disabled>Add output</option><option value={NEW}>+ New output…</option>
+              {outputs.filter((m) => !d.items.some((x) => x.metric === m)).map((m) => <option key={m}>{m}</option>)}</select></div>}
+        </div>
+        {naming?.task === a.id && <div className="mt-3 flex flex-wrap items-end gap-2"><label className="grow text-[.8125rem] sm:max-w-80">New output name
+          <input autoFocus className="field mt-1" maxLength={50} placeholder="For example, Invoices cleared" value={naming.text} onChange={(e) => setNaming({ task: a.id, text: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTo(a, naming.text); } }} /></label>
+          <button type="button" className="btn btn-main !min-h-10" disabled={!naming.text.trim()} onClick={() => addTo(a, naming.text)}>Add</button><button type="button" className="btn" onClick={() => setNaming(null)}>Cancel</button></div>}
+        <input className="field mt-3" maxLength={1000} aria-label={`${at}, note on the output`} placeholder={d.items.some((x) => num(x.qty) > 0) ? "Add a note (optional)" : "Nothing to count? Say what you did"} value={d.note} onChange={(e) => change(a, { note: e.target.value })} />
+      </div>}
+      {!open && said.length > 0 && <p className="entry-said">{said.join("; ")}</p>}
+      {open && <div className="entry-more fade">
+        <div className="grid gap-3 sm:grid-cols-[9rem_1fr]">
+          <label>Target, full day<input className="field num mt-1" inputMode="decimal" placeholder="0" aria-label={`${at}, target hours on a full day`} value={targets[a.id] ?? str(Math.round(taskTarget(state, a, date) * 100) / 100)} onChange={(e) => { setTargets({ ...targets, [a.id]: e.target.value }); touch(); }} /></label>
+          <label>Note on the hours<input className="field mt-1" maxLength={1000} placeholder="Add a note" aria-label={`${at}, note on hours`} value={about[a.id] ?? ""} onChange={(e) => { setAbout({ ...about, [a.id]: e.target.value }); touch(); }} /></label>
+        </div>
+        {targets[a.id] !== undefined && <p className="mt-2 text-soft">The new target applies from {nice(date)} on and is noted in the change history.</p>}
+        {on && d.items.length > 0 && <ul className="mt-3 grid gap-2">{d.items.map((x) => <li key={x.metric} className="grid grid-cols-[1fr_auto] items-end gap-2 sm:grid-cols-[9rem_1fr_auto] sm:items-center sm:gap-3"><span className="max-sm:col-span-2">{x.metric}</span>
+          <input className="field" maxLength={1000} placeholder="Note on this output" aria-label={`${at}, ${x.metric}, note`} value={x.note} onChange={(e) => item(x, { note: e.target.value })} />
+          <button type="button" className="btn btn-quiet !px-2" aria-label={`Remove ${x.metric} from ${at}`} onClick={() => removeFrom(a, x.metric)}>Remove</button></li>)}</ul>}
+        <p className="num mt-3 flex flex-wrap items-center justify-between gap-2 text-soft"><span>This month: {monthCell(a)}</span>{!director && !locked && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => setEditing(a)}>Edit or remove task</button>}</p>
+      </div>}
+    </li>;
+  };
 
   return (
     <>
-      <form onSubmit={submit} noValidate>
-        {working && <div className="steps mb-5" role="group" aria-label="Steps">
-          {([["input", "Input", `${h(total)} across ${worked.length} ${worked.length === 1 ? "task" : "tasks"}`], ["output", "Output", worked.length ? `${worked.filter(hasOutput).length} of ${worked.length} tasks have output` : "Add hours first"]] as const).map(([id, title, sub], i) => { const done = step !== id && worked.length > 0 && (id === "input" || worked.every(hasOutput)); return (
-            <button key={id} type="button" aria-current={step === id ? "step" : undefined} onClick={() => go(id)}
-              className="step"><i data-done={done || undefined}>{done ? <Check /> : i + 1}</i>
-              <span><span className="block font-semibold">{title}</span><span className="num block text-sm leading-snug text-soft">{sub}</span></span>
-            </button>); })}
-        </div>}
+      <form onSubmit={submit} noValidate onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
         <fieldset disabled={locked || busy}>
-          {(!working || step === "input") && <>
-            <div className="mb-4 flex flex-wrap items-end gap-x-4 gap-y-3">
-              <label className="w-36 grow text-sm sm:w-40 sm:grow-0">Day type<select className="field mt-1" value={day.type} onChange={(e) => { setDay({ ...day, type: e.target.value as DayType }); touch(); }}><option>Full</option><option>Half</option><option>Leave</option></select></label>
-              {working && <label className="w-36 grow text-sm sm:w-40 sm:grow-0">Lunch (not counted)<input className="field mt-1" inputMode="decimal" value={day.lunch} onChange={(e) => { setDay({ ...day, lunch: e.target.value }); touch(); }} /></label>}
-              {working && !locked && <div className="flex w-full gap-2 max-sm:[&>button]:grow sm:ml-auto sm:w-auto">
-                <button type="button" className="btn" onClick={copyLast}>Copy last working day</button>
-                {!director && <button type="button" className="btn" onClick={() => setEditing("new")}>Add task</button>}
-              </div>}
-            </div>
-            {working && <div className="card"><table className="stack hours w-full">
-              <thead><tr><th className="th">Task</th><th className="th">Project</th><th className="th !text-right">Target hours</th><th className="th !text-right">{director ? "Hours" : date === todayIn(state.settings.timezone) ? "Your hours today" : "Your hours"}</th><th className="th">Notes</th><th className="th !text-right">Month so far</th>{!director && !locked && <th className="th"><span className="sr-only">Edit</span></th>}</tr></thead>
-              <tbody>{tasks.map((a) => <tr key={a.id} className={error?.task === a.id ? "bg-badtint" : ""}>
-                <td className="td !align-middle font-medium">{a.name}</td>
-                <td className="td !align-middle text-soft"><ProjectTag state={state} id={a.project} /></td>
-                <td className="td enter-target w-28" data-label="Target"><input className="field text-right" inputMode="decimal" placeholder="0" aria-label={`${a.name}, ${projectName(a)}, target hours on a full day`} value={targets[a.id] ?? str(Math.round(taskTarget(state, a, date) * 100) / 100)} onChange={(e) => { setTargets({ ...targets, [a.id]: e.target.value }); touch(); }} />
-                  {share > 0 && share !== 1 && targetOf(a) > 0 && <span className="mt-1 block text-right text-xs text-soft">{h(targetOf(a) * share)} {day.type === "Half" ? "for a half day" : "this day"}</span>}</td>
-                <td className="td enter-hours w-28" data-label="Hours"><input className="field text-right" inputMode="decimal" placeholder="0" aria-label={`${a.name}, ${projectName(a)}, your hours`} value={hours[a.id] ?? ""} onChange={(e) => { setHours({ ...hours, [a.id]: e.target.value }); touch(); }} /></td>
-                <td className="td enter-note min-w-48"><input className="field" maxLength={1000} placeholder="Add a note" aria-label={`${a.name}, ${projectName(a)}, note on hours`} value={about[a.id] ?? ""} onChange={(e) => { setAbout({ ...about, [a.id]: e.target.value }); touch(); }} /></td>
-                <td className="td text-right whitespace-nowrap !align-middle" data-label="Month">{monthCell(a)}</td>
-                {!director && !locked && <td className="td edit-task w-24 text-right"><button type="button" className="btn btn-quiet" aria-label={`Edit task ${a.name}, ${projectName(a)}`} onClick={() => setEditing(a)}>Edit</button></td>}
-              </tr>)}
-              {!tasks.length && <tr><td colSpan={7} className="td text-soft">No tasks yet. Add your first task to log hours.</td></tr>}
-              </tbody>
-            </table>{!locked && tasks.length > 0 && <p className="border-t border-line px-4 py-3 text-xs text-soft">Target hours are for a full day. A change applies from {nice(date)} on and is noted in the change history.</p>}</div>}
-          </>}
-          {working && step === "output" && <div className="space-y-3">
-            {worked.map((a) => <section key={a.id} aria-label={`${a.name}, ${projectName(a)}`} className={`card grid gap-5 p-4 sm:grid-cols-[12rem_1fr] ${error?.task === a.id ? "outline-2 outline-bad" : ""}`}>
-              <div className="out-side" data-tone={toneOf(state, a.project)}><h3 className="font-semibold">{a.name}</h3><p className="text-sm text-soft">{projectName(a)}</p><p className="mt-2 text-sm"><strong>{h(num(hours[a.id]))}</strong> spent</p></div>
-              <div>
-                <div className="outs">
-                  {draft(a).items.length > 0 && <div className="outs-head" aria-hidden><span>Output</span><span>Quantity</span><span>Notes</span></div>}
-                  {draft(a).items.map((x) => { const at = `${a.name}, ${projectName(a)}, ${x.metric}`; return <div key={x.metric}>
-                    <label className="text-sm" htmlFor={`qty-${a.id}-${x.metric}`}>{x.metric}</label>
-                      <button type="button" title="Remove from this task" aria-label={`Remove ${at}`} className="size-7 shrink-0 cursor-pointer rounded text-base text-soft hover:bg-track hover:text-ink" onClick={() => removeFrom(a, x.metric)}>×</button>
-                    <input id={`qty-${a.id}-${x.metric}`} className="field" inputMode="numeric" placeholder="0" aria-label={at} value={x.qty} onChange={(e) => change(a, { items: draft(a).items.map((y) => (y.metric === x.metric ? { ...y, qty: e.target.value } : y)) })} />
-                    <input className="field" maxLength={1000} placeholder="Add a note" aria-label={`${at}, note`} value={x.note} onChange={(e) => change(a, { items: draft(a).items.map((y) => (y.metric === x.metric ? { ...y, note: e.target.value } : y)) })} />
-                  </div>; })}
-                </div>
-                <div className="mt-4 flex flex-wrap gap-4 sm:flex-nowrap">
-                  {naming?.task === a.id ? <div className="w-full shrink-0 sm:w-80"><label className="block text-sm">New output name
-                      <input autoFocus className="field mt-1" maxLength={50} placeholder="For example, Invoices cleared" value={naming.text} onChange={(e) => setNaming({ task: a.id, text: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTo(a, naming.text); } }} /></label>
-                    <div className="mt-2 flex gap-2"><button type="button" className="btn btn-main" disabled={!naming.text.trim()} onClick={() => addTo(a, naming.text)}>Add</button><button type="button" className="btn" onClick={() => setNaming(null)}>Cancel</button></div></div>
-                  : <label className="w-full shrink-0 text-sm sm:w-56">Add another output
-                    <select className="field mt-1" aria-label={`Add output to ${a.name}, ${projectName(a)}`} value="" onChange={(e) => (e.target.value === NEW ? setNaming({ task: a.id, text: "" }) : addTo(a, e.target.value))}>
-                      <option value="" disabled>Choose an output</option><option value={NEW}>+ Add new output…</option>
-                      {outputs.filter((m) => !draft(a).items.some((x) => x.metric === m)).map((m) => <option key={m}>{m}</option>)}
-                    </select></label>}
-                  <label className="grow text-sm">Note for the whole task (optional)<input className="field mt-1" aria-label={`${a.name}, ${projectName(a)}, note`} value={draft(a).note} onChange={(e) => change(a, { note: e.target.value })} /></label>
-                </div>
-              </div>
-            </section>)}
-          </div>}
-          {last && <div className="card mt-4 grid gap-x-6 gap-y-4 p-4 sm:grid-cols-2">
-            <label className="text-sm">Remarks for the day (optional)<textarea className="field mt-1" rows={2} value={day.remarks} onChange={(e) => { setDay({ ...day, remarks: e.target.value }); touch(); }} /></label>
-            {director ? <label className="text-sm">Improvement areas<textarea className="field mt-1" rows={2} value={day.improve} onChange={(e) => { setDay({ ...day, improve: e.target.value }); touch(); }} /></label>
-              : saved.improve && <div className="text-sm">Improvement areas from your admin<p className="mt-2 text-soft">{saved.improve}</p></div>}
-          </div>}
+          <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <div className="switch" role="group" aria-label="Day type">{([["Full", "Full day"], ["Half", "Half day"], ["Leave", "Leave"]] as [DayType, string][]).map(([id, name]) => <button key={id} type="button" aria-pressed={day.type === id} onClick={() => { if (day.type !== id) { setDay({ ...day, type: id }); touch(); } }}>{name}</button>)}</div>
+            {working && <label className="flex items-center gap-2 text-sm text-soft">Lunch<input className="field num !w-16 text-center text-ink" inputMode="decimal" aria-label="Lunch hours, not counted" value={day.lunch} onChange={(e) => { setDay({ ...day, lunch: e.target.value }); touch(); }} />h</label>}
+            {working && !locked && tasks.length > 0 && <button type="button" className="btn btn-quiet !px-2 sm:ml-auto" onClick={copyLast}>Copy hours from last working day</button>}
+          </div>
+          {working && <><ul className="card entries">{list.map(row)}{!tasks.length && <li className="p-4 text-sm text-soft">No tasks yet. {director ? "Tasks are added by the person themselves." : "Add your first task to log hours."}</li>}</ul>
+            {!locked && (others.length > 0 || !director) && <div className="mt-3 flex flex-wrap items-center gap-1.5 text-sm">{others.length > 0 && <span className="mr-1 text-soft">Worked on something else?</span>}
+              {others.map((a) => <button key={a.id} type="button" className="who" onClick={() => { setShown([...shown, a.id]); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[id="task-${a.id}"] .stepper input`)?.focus()); }}>{a.name}<b>{projectName(a)}</b></button>)}
+              {!director && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => setEditing("new")}>+ New task</button>}</div>}</>}
+          {!working && <p className="card p-4 text-sm">{director ? "No hours are expected on a leave day." : "Enjoy the day off. No hours are expected; just submit it."}</p>}
+          <div className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+            <label>Remarks for the day (optional)<textarea className="field mt-1" rows={2} value={day.remarks} onChange={(e) => { setDay({ ...day, remarks: e.target.value }); touch(); }} /></label>
+            {director ? <label>Improvement areas<textarea className="field mt-1" rows={2} value={day.improve} onChange={(e) => { setDay({ ...day, improve: e.target.value }); touch(); }} /></label>
+              : saved.improve && <div>Improvement areas from your admin<p className="mt-2 text-soft">{saved.improve}</p></div>}
+          </div>
         </fieldset>
         {working && !director && tasks.length > 0 && <DayPies target={target} slices={tasks.map((a) => ({ id: a.id, name: a.name, project: projectName(a), target: Math.max(0, Math.round(targetOf(a) * share * 100) / 100), actual: Math.max(0, num(hours[a.id]) || 0) }))} />}
         {saved.edits.length > 0 && <ul className="mt-3 text-xs text-soft">{saved.edits.map((x, i) => <li key={i}>{x.note}, {new Date(x.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</li>)}</ul>}
         {!locked && <div className="save-bar sticky bottom-0 z-10 -mx-4 mt-4 bg-panel px-4 py-3">
+          {extra > 0 && <p className="num mb-2 text-sm">{director ? "The punches show" : "Your punches show"} {h(extra)} more than is logged here, lunch left out. Is something missing?</p>}
           {error && <p role="alert" className="mb-2 text-sm font-medium text-bad">{error.text}{error.reload && <button type="button" className="ml-2 cursor-pointer underline" onClick={() => { dirty.current = false; location.reload(); }}>Reload</button>}</p>}
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-            <div className="grow sm:max-w-md"><p className="num text-sm"><strong className="text-lg">{h(total)}</strong> of {h(target)} target for the day{target > total && <span className="text-soft">, {h(sum([target, -total]))} to go</span>}</p>
+            <div className="grow sm:max-w-md"><p className="num text-sm"><strong className="text-lg">{h(total)}</strong> of {h(target)}{target > total && <span className="text-soft">, {h(sum([target, -total]))} to go</span>}{waiting > 0 && <span className="font-medium text-low">{". "}{waiting} {waiting === 1 ? "task needs" : "tasks need"} output</span>}</p>
               {target > 0 && <div className="meter mt-1.5" aria-hidden><i style={{ width: "100%", transform: `scaleX(${Math.min(1, total / target)})` }} /></div>}</div>
             <div className="flex gap-2 max-sm:w-full max-sm:[&>button]:grow">
-              {working && step === "output" && <button type="button" className="btn" disabled={busy} onClick={() => go("input")}>Back to input</button>}
-              <button className="btn btn-main" disabled={busy}>{busy ? "Saving…" : !last ? "Next: add output" : director ? "Save changes" : saved.submitted ? "Update day" : "Submit day"}</button>
+              <button className="btn btn-main" disabled={busy}>{busy ? "Saving…" : director ? "Save changes" : saved.submitted ? "Update day" : "Submit day"}</button>
             </div>
           </div>
         </div>}

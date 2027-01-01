@@ -1,5 +1,5 @@
 // Who may see and do what. Every read and write on the server goes through this file.
-import { addDays, gone, key, nameKey, type State } from "./data.ts";
+import { addDays, addsTo, gone, key, nameKey, type State } from "./data.ts";
 
 export type Access = "EMPLOYEE" | "MANAGER" | "ADMIN";
 /** A row of Employees. Holds a Gmail address, so it stays on the server. */
@@ -30,6 +30,8 @@ export function viewerFor(people: Person[], email: string, today: string, manage
   return { id, name, access, logs, team: access === "MANAGER" ? below(people, id) : [], corrects: access === "ADMIN" || (access === "MANAGER" && managersEdit) };
 }
 
+/** A goal belongs to a whole project, so only admins set it. */
+export const setsGoals = (v: Viewer) => v.access === "ADMIN";
 export function can(v: Viewer, action: Action, emp: string): boolean {
   const own = emp === v.id, over = v.access === "ADMIN" || v.team.includes(emp);
   if (action === "view") return own || over;
@@ -47,8 +49,10 @@ export function scope(s: State, v: Viewer): State {
   const employees = s.employees.filter((e) => sees(e.id)), depts = s.depts.filter((d) => employees.some((e) => e.dept === d.id));
   const activities = s.activities.filter((a) => sees(a.emp)), out = mine(s.out), outputs = Object.fromEntries(depts.map((d) => [d.id, s.outputs[d.id] ?? []]));
   const names = new Set([...Object.values(outputs).flat(), ...activities.flatMap((a) => a.metrics), ...Object.values(out).flatMap((o) => o.lines.map((l) => l.metric))].map(nameKey));
+  // Managers get the goals their team works on. Employees get none: one person's count says nothing about a project's.
+  const goals = v.access !== "MANAGER" ? [] : s.goals.filter((g) => employees.some((e) => addsTo(s, e.id, g))).map((g) => (s.employees.some((e) => !sees(e.id) && addsTo(s, e.id, g)) ? { ...g, partial: true } : g));
   const has = (id: string) => depts.some((d) => d.id === id);
-  return { settings: s.settings, depts, employees, activities, out, outputs, schedules: s.schedules.filter((x) => sees(x.emp)), time: mine(s.time), notes: mine(s.notes), days: mine(s.days),
+  return { settings: s.settings, depts, employees, activities, out, outputs, goals, schedules: s.schedules.filter((x) => sees(x.emp)), time: mine(s.time), notes: mine(s.notes), days: mine(s.days),
     projects: s.projects.filter((p) => p.depts.some(has) || activities.some((a) => a.project === p.id)).map((p) => ({ ...p, depts: p.depts.filter(has) })),
     outputTypes: Object.fromEntries(Object.entries(s.outputTypes).filter(([k]) => names.has(k))) };
 }

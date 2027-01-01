@@ -34,9 +34,14 @@ export const Check = ({ size = 18 }: { size?: number }) => <svg width={size} hei
 /** Says that something was saved, wherever the page is scrolled to, then goes by itself. */
 export const Toast = ({ msg, onDone }: { msg: string; onDone: () => void }) => <div role="status">{msg && <p key={msg} className="toast" onAnimationEnd={(e) => { if (e.target === e.currentTarget) onDone(); }}><Check />{msg}</p>}</div>;
 
-/** A bar for `value`, with a mark at `target`, on a scale up to `max`. */
-export const Bar = ({ value, target = 0, max }: { value: number; target?: number; max: number }) => <div className="meter" aria-hidden>
-  <i className="grow" style={{ width: `${(value / max) * 100}%` }} />{target > 0 && <b style={{ left: `calc(${(target / max) * 100}% - 2px)` }} />}</div>;
+/** How full a target is. The bar stops at full; the numbers beside it say how far over. */
+export const Fill = ({ value, target }: { value: number; target: number }) => <span className="fillbar" aria-hidden><i className="sweep" style={{ width: `${target > 0 ? Math.min(100, (value / target) * 100) : value > 0 ? 100 : 0}%` }} /></span>;
+/** Share of the target as a ring, for the orange strip. */
+export function Ring({ value, target, of = "of target" }: { value: number; target: number; of?: string }) {
+  const share = target > 0 ? value / target : 0, text = target > 0 ? `${Math.round(share * 100)}%` : "–";
+  return <svg className="dial" viewBox="0 0 120 120" role="img" aria-label={target > 0 ? `${text} ${of}` : "Nothing due"}><circle cx="60" cy="60" r="50" /><circle className="dial-on" cx="60" cy="60" r="50" pathLength={100} strokeDasharray={`${Math.min(100, share * 100)} 100`} transform="rotate(-90 60 60)" style={{ opacity: share > 0 ? 1 : 0 }} />
+    <text x="60" y="62" textAnchor="middle" className="dial-big">{text}</text><text x="60" y="80" textAnchor="middle" className="dial-small">{of}</text></svg>;
+}
 
 /** The shape of a screen while its data loads. */
 export const Loading = () => <div role="status"><span className="sr-only">Loading…</span>

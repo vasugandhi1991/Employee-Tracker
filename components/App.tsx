@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { save as send, signOut } from "@/app/actions";
+import { setsGoals } from "@/lib/access";
 import type { Change } from "@/lib/changes";
 import { DEFAULTS, gone, seed, todayIn, type State } from "@/lib/data";
 import type { Saved, Sheet } from "@/lib/source";
@@ -53,15 +54,16 @@ export default function App({ sheet }: { sheet: Sheet | null }) {
   const team = state.employees.filter((e) => e.dept === dept && !gone(e, today));
   const emp = me ? me.id : team.find((e) => e.id === who)?.id ?? team[0]?.id;
   const under = me && me.access !== "ADMIN" ? { ...state, employees: state.employees.filter((e) => e.id !== me.id) } : state; // a manager's own day is under My day
+  const wide = admin ? "max-w-[88rem]" : "max-w-6xl"; // the team screens use the whole window
   const props = { state, save, today, dirty, leave };
   return (
     <NavSlot value={slot}>
       <header className="z-20 sm:sticky sm:top-0 border-b border-line bg-panel">
-        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-6 px-4">
+        <div className={`topbar mx-auto flex min-h-16 ${wide} flex-wrap items-center gap-x-6 px-4`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <p className="flex min-h-14 items-center gap-3"><img src="/logo.svg" alt="SparkupReach" width={105} height={48} /><span className="wordmark max-sm:sr-only">Worktrack</span></p>
           <div ref={setSlot} className="nav-slot" />
-          <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-soft">
+          <div className="topbar-end ml-auto flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-soft">
             {leads && logs && <div role="group" aria-label="View" className="switch">{[true, false].map((x) =>
               <button key={String(x)} aria-pressed={admin === x} onClick={() => { if (admin !== x) switchTo(() => { setAdmin(x); if (!dept) setDept(state.depts[0]?.id ?? ""); }); }}>{x ? (me ? "Team" : "Admin") : me ? "My day" : "Employee"}</button>)}</div>}
             {!me && !admin && <label className="flex items-center gap-2">Department
@@ -73,21 +75,21 @@ export default function App({ sheet }: { sheet: Sheet | null }) {
                 {team.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select></label>}
             <ThemeToggle />
-            {me && <form action={signOut} onSubmit={(e) => { if (!leave()) e.preventDefault(); }} className="flex items-center gap-3"><span className="font-medium text-ink">{me.name}</span><button className="btn">Sign out</button></form>}
+            {me && <form action={signOut} onSubmit={(e) => { if (!leave()) e.preventDefault(); }} className="flex items-center gap-3"><span className="font-medium text-ink max-sm:sr-only">{me.name}</span><button className="btn" title={`Signed in as ${me.name}`}><span className="max-sm:sr-only">Sign out</span><svg className="sm:hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M10 4H5v16h5M9 12h11m-4.5-4.5L20 12l-4.5 4.5" /></svg></button></form>}
           </div>
         </div>
       </header>
-        {(!sheet?.live || sheet.problems.length > 0) && <div className="border-b border-line bg-note">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-1 text-xs">
+        {(!sheet?.live || (!admin && sheet.problems.length > 0)) && <div className="border-b border-line bg-note">
+          <div className={`mx-auto flex ${wide} flex-wrap items-center justify-between gap-x-4 px-4 py-1 text-xs`}>
             {!sheet ? <span>Sample: all hours and output are invented, and nothing can be saved.</span> : <div>
               {!sheet.live && <span>Test copy: entries are saved only on this computer, not in the Google Sheet.</span>}
-              {sheet.problems.length > 0 && <details><summary className="cursor-pointer py-1 font-medium underline">{sheet.problems.length} {sheet.problems.length === 1 ? "thing" : "things"} to fix in the sheet</summary>
+              {!admin && sheet.problems.length > 0 && <details><summary className="cursor-pointer py-1 font-medium underline">{sheet.problems.length} {sheet.problems.length === 1 ? "thing" : "things"} to fix in the sheet</summary>
                 <ul className="pb-2">{sheet.problems.map((x, i) => <li key={i}>{x.tab}{x.row ? `, row ${x.row}` : ""}: {x.text}</li>)}</ul></details>}
             </div>}
           </div>
         </div>}
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        {admin ? <Director key={opened} canEdit={!me || me.corrects} dept={dept} setDept={(d) => switchTo(() => setDept(d))} {...props} state={under} />
+      <main className={`mx-auto ${wide} px-4 py-5`}>
+        {admin ? <Director key={opened} problems={sheet?.problems ?? []} canEdit={!me || me.corrects} whole={state} setsGoals={!me || setsGoals(me)} dept={dept} setDept={(d) => switchTo(() => setDept(d))} {...props} state={under} />
           : emp ? <EmployeeView key={`${emp} ${opened}`} emp={emp} {...props} /> : <p className="card p-4 text-sm text-soft">No one is in this department yet.</p>}
       </main>
     </NavSlot>

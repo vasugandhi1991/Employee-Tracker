@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { clock, minutesBetween, presence, punchDay, span, type State } from "@/lib/data";
 import { stampNumber, stampTime } from "@/lib/edits";
 import type { ViewProps } from "./App";
+import { Avatar } from "./ui";
 
 /** The time now on the team's clock, for showing only. What gets saved is the server's time. */
 export function useClock(timezone: string) {
@@ -44,12 +45,12 @@ const ORDER = { active: 0, finished: 1, offline: 2, leave: 3 }, WORDS = { active
 export function RightNow({ state, today }: { state: State; today: string }) {
   const now = useClock(state.settings.timezone);
   const team = state.employees.filter((e) => !e.left || today <= e.left).map((e) => ({ e, at: presence(state, e.id, today, now) })).sort((a, b) => ORDER[a.at.is] - ORDER[b.at.is]);
-  const count = (is: keyof typeof ORDER) => team.filter((x) => x.at.is === is).length;
+  const on = team.filter((x) => x.at.is === "active").length, rest = (["finished", "leave"] as const).map((k) => [team.filter((x) => x.at.is === k).length, WORDS[k].toLowerCase()] as const).filter(([n]) => n);
   return (
-    <section className="card mb-6 p-5" aria-labelledby="right-now">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4"><h2 id="right-now">Right now</h2><p className="num text-sm text-soft">{(Object.keys(ORDER) as (keyof typeof ORDER)[]).filter((k) => k !== "leave" || count(k)).map((k) => `${count(k)} ${WORDS[k].toLowerCase()}`).join(", ")}</p></div>
-      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{team.map(({ e, at }) => <li key={e.id} className="now" data-is={at.is}><i className="dot" data-is={at.is} />
-        <span className="min-w-0"><span className="block truncate text-sm font-medium">{e.name}</span><span className="num block text-[.8125rem] text-soft">{at.is === "active" ? `Active, in ${clock(at.in!)}` : at.is === "finished" ? `Finished ${clock(at.out!)}` : WORDS[at.is]}</span></span></li>)}</ul>
+    <section className="card at-now p-5" aria-labelledby="right-now">
+      <h2 id="right-now" className="num">{on ? `${on} of ${team.length} working now` : "No one is working right now"}</h2>
+      {rest.length > 0 && <p className="num text-sm text-soft">{rest.map(([n, w]) => `${n} ${w}`).join(", ")}</p>}
+      <ul className="faces">{team.map(({ e, at }) => { const text = at.is === "active" ? `Working since ${clock(at.in!)}` : at.is === "finished" ? `Finished at ${clock(at.out!)}` : WORDS[at.is]; return <li key={e.id} data-is={at.is} title={`${e.name}: ${text}`}><Avatar name={e.name} dept={e.dept} /><span className="block truncate text-xs">{e.name}</span><span className="sr-only">{text}</span></li>; })}</ul>
     </section>
   );
 }

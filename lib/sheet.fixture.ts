@@ -15,6 +15,7 @@ export const make = (): Tabs => ({
   "Day Status": [["Day ID", "Date", "Employee ID", "Employee", "Day type", "Lunch hours", "Remarks", "Improvement areas", "Submitted at", "Unlocked", "Updated at", "Updated by", "Punch in", "Punch out"], ["d1", 46391, "asha", "", "Working", 1, "Busy", "", "2027-01-04T12:00:00Z", "Yes"], ["d2", 46392, "asha", "", "leave", 0, "", "", "2027-01-05T12:00:00Z"]],
   "Time Log": [["Entry ID", "Date", "Employee ID", "Employee", "Project", "Task ID", "Task", "Hours", "Updated at", "Updated by", "Note"], ["t1", 46391, "asha", "", "", "asha-01", "", 3], ["t1", 46391, "asha", "", "", "asha-01", "", 5.5]],
   "Output Log": [["Entry ID", "Date", "Employee ID", "Employee", "Project", "Task ID", "Task", "Output ID", "Output", "Quantity", "Note", "Updated at", "Updated by"], ["o1", 46391, "asha", "", "", "asha-01", "", "S1", "", 4], ["o1", 46391, "asha", "", "", "asha-01", "", "S1", "", 7], ["o2", 46391, "asha", "", "", "asha-01", "", "", "", "", "Slow day"]],
+  "Project Goals": [["Month", "Project ID", "Project", "Output type", "Goal", "Updated at", "Updated by"], [46388, "acme", "Acme", "Reels", 12], [46388, "acme", "Acme", "Calls made", 40]],
   "Change Log": [["Changed at", "Changed by", "Employee ID", "For date", "What changed", "Before", "After"]],
   Settings: [["Setting", "Value"], ["First day tracked", 46388], ["Timezone", "Asia/Kolkata"], ["Default lunch hours", 0.5], ["Days back an employee can edit", 2], ["Behind target below", "80%"], ["Managers can edit team hours", "No"]],
 });

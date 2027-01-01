@@ -62,6 +62,11 @@ test("a manager is sent their team and themselves, not other teams", () => {
   assert.deepEqual(s.employees.map((e) => e.id).sort(), ["asha", "ben", "cal"]); assert.equal(Object.keys(s.time).length, 2);
   for (const hidden of ["tia", "Lab", "LAB", "hush", "samples"]) assert.ok(!text.includes(hidden), hidden);
 });
+test("managers get their team's goals, marked when others add to them, and employees get none", () => {
+  const goals = (who: string) => { const { v, state } = as(`${who}@example.com`); return scope(state, v).goals.map((g) => [g.type, g.goal, !!g.partial]); };
+  assert.deepEqual(goals("fay"), [["Reels", 12, false], ["Calls made", 40, false]]); assert.deepEqual(goals("ben"), []);
+  assert.deepEqual(goals("asha").filter(([t]) => t === "Reels"), [["Reels", 12, false]]);
+});
 test("an admin is sent everyone", () => { const { v, state } = as("fay@example.com"); assert.deepEqual(scope(state, v), state); });
 test("only recent or unlocked days are open to the person themselves", () => {
   const { state: s } = load(); // two days back; 4 January is unlocked for asha

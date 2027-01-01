@@ -2,7 +2,7 @@
 // Nothing private (Gmail, designation) goes into State, because State is sent to the browser. People stays on the server.
 import { emailKey, type Access, type Person } from "./access.ts";
 import { stampTime } from "./edits.ts";
-import { addDays, DEFAULTS, emptyDay, iso, key, nameKey, type Activity, type Day, type DayType, type Employee, type Project, type Schedule, type Settings, type State } from "./data.ts";
+import { addDays, DEFAULTS, emptyDay, iso, key, monthOf, nameKey, type Activity, type Day, type DayType, type Employee, type Goal, type Project, type Schedule, type Settings, type State } from "./data.ts";
 
 export type Cell = string | number | boolean;
 export type Tabs = Record<string, Cell[][]>;
@@ -18,9 +18,12 @@ const NEEDED: Record<string, string[]> = {
   "Task Targets": ["Task ID", "Starts from", "Hours on a full day"], "Working Hours": ["Employee ID", "Starts from", ...DAY_COLUMNS],
   "Day Status": ["Date", "Employee ID", "Day type", "Lunch hours", "Remarks", "Improvement areas", "Submitted at", "Unlocked", "Punch in", "Punch out"],
   "Time Log": ["Date", "Employee ID", "Task ID", "Hours", "Note"], "Output Log": ["Entry ID", "Date", "Employee ID", "Task ID", "Output ID", "Quantity", "Note"],
+  "Project Goals": ["Month", "Project ID", "Project", "Output type", "Goal", "Updated at", "Updated by"],
   "Change Log": ["Changed at", "Changed by", "Employee ID", "For date", "What changed", "Before", "After"], Settings: ["Setting", "Value"],
 };
 export const TAB_NAMES = Object.keys(NEEDED);
+/** For copies made before a tab was added: the tab with only its headings. */
+export const emptyTab = (tab: string): Cell[][] => [[...NEEDED[tab]]];
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 /** A sheet date as yyyy-mm-dd: a day number, "2027-01-01" or "01 Jan 2027". Empty when it is not a date. */
@@ -184,11 +187,23 @@ export function fromSheet(tabs: Tabs): { state: State; people: Person[]; problem
     if (last?.at === at && last.note.startsWith(who)) last.note += `, ${note}`; else day.edits.push({ at, note: who + note });
   }
 
+  // One goal for each project, month and kind of output; the latest row wins, and an empty one takes the goal away.
+  const goals = new Map<string, Goal>(), kinds = new Map(Object.values(outputTypes).map((t) => [nameKey(t), t]));
+  for (const r of rows("Project Goals")) {
+    const project = r.get("Project ID"), date = dateIn("Project Goals", r, "Month", true), type = kinds.get(nameKey(r.get("Output type"))), goal = r.get("Goal") ? sheetNumber(r.raw("Goal")) : 0;
+    if (!projects.some((p) => p.id === project)) { bad("Project Goals", r, `Project ID ${project || "(empty)"} is not in Projects.`); continue; }
+    if (!type) { bad("Project Goals", r, `Output type ${r.get("Output type") || "(empty)"} is not in Outputs.`); continue; }
+    if (goal === null || !Number.isInteger(goal) || goal < 0) { bad("Project Goals", r, "Goal must be a whole number."); continue; }
+    if (!date) continue;
+    const month = monthOf(date), k = key(project, month, nameKey(type));
+    if (goal) goals.set(k, { project, month, type, goal }); else goals.delete(k);
+  }
+
   for (const e of employees.filter((x) => !x.left)) {
     const lacks = [!weeks.some((w) => w.emp === e.id) && "working hours", !activities.some((a) => a.emp === e.id) && "tasks"].filter(Boolean);
     if (lacks.length) bad("Employees", listed.find((r) => r.get("Employee ID") === e.id), `${e.name} has no ${lacks.join(" or ")} yet.`);
   }
-  return { state: { settings, depts, employees, projects, activities, schedules, time, notes, out, days, outputs, outputTypes }, people, problems };
+  return { state: { settings, depts, employees, projects, activities, schedules, time, notes, out, days, outputs, outputTypes, goals: [...goals.values()] }, people, problems };
 }
 
 function readSettings(rows: Row[], bad: (tab: string, row: Row | undefined, text: string) => void): Settings {

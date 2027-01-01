@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { viewerFor } from "./access.ts";
 import { dayStamp, planChange, Refused, type Change } from "./changes.ts";
-import { key } from "./data.ts";
+import { key, scheduleFor, spreadWeek } from "./data.ts";
 import { applyEdits, dayNumber, stampNumber, stampTime, toRequests } from "./edits.ts";
 import { make } from "./sheet.fixture.ts";
 import { fromSheet, type Tabs } from "./sheet.ts";
@@ -154,4 +154,32 @@ test("punching out after midnight belongs to the day it started", () => {
   const b = book(); b.save("asha", { kind: "punch", emp: "asha", out: false }, new Date("2027-01-06T12:30:00Z")); b.save("asha", { kind: "punch", emp: "asha", out: true }, new Date("2027-01-06T19:30:00Z"));
   assert.equal(b.state.days[key("asha", T)].out, "2027-01-07T01:00:00"); assert.equal(b.state.days[key("asha", "2027-01-07")], undefined);
   const c = book(); c.save("asha", { kind: "punch", emp: "asha", out: false }); refuses(() => c.save("asha", { kind: "punch", emp: "asha", out: true }, new Date("2027-01-07T04:30:00Z")), /Punch in first/); // forgotten the evening before
+});
+test("days marked as leave one after another, and a first weekly total, save as sent from Needs attention", () => {
+  const b = book(), before = ["Time Log", "Output Log"].map((t) => b.rows(t).length);
+  const leave = (date: string): Day => ({ kind: "day", emp: "ben", date, base: dayStamp(b.state, "ben", date), type: "Leave", lunch: 0, remarks: "", improve: "", work: [], lists: {} });
+  for (const d of ["2027-01-04", "2027-01-05"]) b.save("fay", leave(d));
+  for (const d of ["2027-01-04", "2027-01-05"]) { const day = b.state.days[key("ben", d)]; assert.deepEqual([day.type, day.submitted, day.edits.length > 0], ["Leave", true, true]); } // and ben can see who did it
+  assert.deepEqual(["Time Log", "Output Log"].map((t) => b.rows(t).length), before);
+  refuses(() => b.plan("tia", leave("2027-01-05")), /can't change/);
+  b.save("fay", { kind: "hours", emp: "ben", from: T, week: spreadWeek([0, 0, 0, 0, 0, 0, 0], 45), targets: {} });
+  assert.deepEqual(scheduleFor(b.state, "ben", T).week, [7.5, 7.5, 7.5, 7.5, 7.5, 7.5, 0]);
+});
+test("admins set, change and take away goals; each is one row, recorded, and never overwritten blindly", () => {
+  const b = book(), ask = (...goals: [string, number, number, string?][]) => ({ kind: "goals", goals: goals.map(([type, goal, was, month = "2027-02"]) => ({ project: "acme", month, type, goal, was })) }) as Change, n = b.rows("Project Goals").length;
+  b.save("fay", ask(["reels", 30, 0], ["Calls made", 50, 40, "2027-01"]));
+  assert.deepEqual(b.state.goals.map((g) => [g.month, g.type, g.goal]), [["2027-01", "Reels", 12], ["2027-01", "Calls made", 50], ["2027-02", "Reels", 30]]);
+  assert.equal(b.rows("Project Goals").length, n + 1); assert.deepEqual(b.rows("Project Goals")[n].slice(0, 5), [dayNumber("2027-02-01"), "acme", "Acme", "Reels", 30]);
+  assert.deepEqual(b.rows("Change Log").map((r) => r.slice(1)), [["Fay", "", "", "Goal, Acme, February 2027, Reels", "", "30"], ["Fay", "", "", "Goal, Acme, January 2027, Calls made", "40", "50"]]);
+  assert.deepEqual(b.plan("fay", ask(["Reels", 30, 0])), []); // the same goal twice is not a change
+  assert.throws(() => b.save("fay", ask(["Reels", 31, 0])), (e) => e instanceof Refused && e.conflict);
+  b.save("fay", ask(["Reels", 0, 30])); assert.equal(b.state.goals.length, 2); b.save("fay", ask(["Reels", 5, 0])); assert.equal(b.rows("Project Goals").length, n + 1); assert.equal(b.state.goals.length, 3);
+  assert.deepEqual(fromSheet(b.tabs).problems, fromSheet(make()).problems);
+});
+test("goals from anyone else, or that make no sense, are refused", () => {
+  const b = book((t) => { t.Settings[6][1] = "Yes"; }), one = (x: object) => ({ kind: "goals", goals: [{ project: "acme", month: "2027-01", type: "Reels", goal: 5, was: 12, ...x }] }) as Change;
+  for (const who of ["asha", "ben"]) refuses(() => b.save(who, one({})), /Only an admin/);
+  for (const goal of [-1, 1.5, "5", NaN, 2e6]) refuses(() => b.save("fay", one({ goal })), /whole number/);
+  refuses(() => b.save("fay", one({ project: "nope" })), /no longer exists/); refuses(() => b.save("fay", one({ type: "Nonsense" })), /no longer exists/); refuses(() => b.save("fay", one({ month: "2027-13" })), /not a date/); refuses(() => b.save("fay", one({ month: "2029-01" })), /within a year/);
+  refuses(() => b.save("fay", one({ project: "old", was: 0 })), /was removed/); refuses(() => b.save("fay", { kind: "goals", goals: null } as unknown as Change), /not valid/);
 });

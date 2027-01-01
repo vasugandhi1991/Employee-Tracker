@@ -53,3 +53,8 @@ test("people who share a first name are shown in full", () => {
   assert.deepEqual(fromSheet(t).state.employees.map((e) => e.name), ["Asha Rao", "Ben", "Tia", "Asha Das"]);
 });
 test("today follows the team's timezone", () => assert.equal(todayIn("Asia/Kolkata", new Date("2026-12-31T19:00:00Z")), "2027-01-01"));
+test("goals are read by month, the latest row wins, and rows that can't be used are reported", () => {
+  const t = make(); t["Project Goals"].push([46392, "acme", "", "reels", 20], [46388, "acme", "", "Calls made", ""], [46388, "gone", "", "Reels", 1], [46388, "acme", "", "Kites", 1], ["soon", "acme", "", "Reels", 1], [46388, "acme", "", "Reels", "many"]);
+  const { state, problems } = fromSheet(t); assert.deepEqual(state.goals, [{ project: "acme", month: "2027-01", type: "Reels", goal: 20 }]);
+  assert.deepEqual(problems.filter((p) => p.tab === "Project Goals").map((p) => p.row), [6, 7, 8, 9]);
+});

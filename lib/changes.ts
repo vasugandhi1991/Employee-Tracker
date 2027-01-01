@@ -1,7 +1,7 @@
 // Everything a person can save. planChange() checks a request against the sheet as it is now and says which rows to write.
 // A request comes from a browser, so nothing in it is trusted: not who, not which day, not the numbers.
-import { can, dayOpen, type Viewer } from "./access.ts";
-import { addDays, clock, h, key, lineText, nameKey, nice, outputName, planFor, punchDay, scheduleFor, sum, tasksOn, taskTarget, todayIn, type Activity, type DayType, type Line, type State } from "./data.ts";
+import { can, dayOpen, setsGoals, type Viewer } from "./access.ts";
+import { addDays, clock, h, key, lineText, monthName, monthOf, nameKey, nice, outputName, planFor, punchDay, scheduleFor, sum, tasksOn, taskTarget, todayIn, type Activity, type DayType, type Line, type State } from "./data.ts";
 import { stampNumber, stampTime, type Edit, type Value } from "./edits.ts";
 import { DAY_COLUMNS, sheetDate, sheetNumber, type Cell, type Tabs } from "./sheet.ts";
 
@@ -15,7 +15,9 @@ export type Change =
   | { kind: "task"; emp: string; id?: string; project: string; name: string; metrics: string[] }
   | { kind: "remove-task"; emp: string; id: string }
   | { kind: "unlock"; emp: string; date: string; open: boolean }
-  | { kind: "hours"; emp: string; from: string; week: number[]; targets: Record<string, number> };
+  | { kind: "hours"; emp: string; from: string; week: number[]; targets: Record<string, number> }
+  /** 0 takes a goal away. was is the goal as the person saw it. */
+  | { kind: "goals"; goals: { project: string; month: string; type: string; goal: number; was: number }[] };
 
 /** A reason to show the person. Nothing was saved. */
 export class Refused extends Error { conflict: boolean; constructor(text: string, conflict = false) { super(text); this.conflict = conflict; } }
@@ -37,16 +39,42 @@ const list = (v: unknown): unknown[] => { if (!Array.isArray(v) || v.length > 20
 const hoursOf = (v: unknown, what: string) => { if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 24) throw new Refused(`${what} must be a number from 0 to 24.`); return Math.round(v * 100) / 100; };
 const dateOf = (v: unknown) => { if (typeof v !== "string" || sheetDate(v) !== v) throw new Refused("That is not a date."); return v; };
 
+type Row = { n: number; get: (c: string) => string; raw: (c: string) => Cell };
+function rowsIn(tabs: Tabs, tab: string): Row[] {
+  const head = (tabs[tab]?.[0] ?? []).map((x) => nameKey(String(x)));
+  return (tabs[tab] ?? []).slice(1).map((cells, i) => { const raw = (c: string): Cell => cells[head.indexOf(nameKey(c))] ?? ""; return { n: i + 2, raw, get: (c: string) => String(raw(c)).trim() }; });
+}
+
 export function planChange(tabs: Tabs, s: State, v: Viewer, c: Change, now: Date): Edit[] {
   const today = todayIn(s.settings.timezone, now), stamp: Value = { stamp: stampNumber(now, s.settings.timezone) }, edits: Edit[] = [];
+
+  if (c.kind === "goals") {
+    if (!setsGoals(v)) throw new Refused("Only an admin can set project goals.");
+    const asked = new Set<string>(), there = rowsIn(tabs, "Project Goals"), number = (n: number) => (n ? String(n) : "");
+    for (const g of list(c.goals) as typeof c.goals) {
+      const project = s.projects.find((p) => p.id === g?.project), typed = nameKey(text(g?.type, 50)), type = Object.values(s.outputTypes).find((t) => nameKey(t) === typed), month = monthOf(dateOf(`${g?.month}-01`));
+      if (!project || !type) throw new Refused("This project or output no longer exists. Reload to see the latest.", true);
+      if (month < monthOf(addDays(today, -366)) || month > monthOf(addDays(today, 366))) throw new Refused("Choose a month within a year of today.");
+      if (!Number.isInteger(g.goal) || g.goal < 0 || g.goal > 1e6) throw new Refused(`The goal for ${type} must be a whole number.`);
+      const k = key(project.id, month, typed);
+      if (asked.has(k)) throw new Refused(`${type} is listed twice.`);
+      asked.add(k);
+      const is = s.goals.find((x) => x.project === project.id && x.month === month && nameKey(x.type) === typed)?.goal ?? 0;
+      if (is === g.goal) continue;
+      if (is !== g.was) throw new Refused(`The goal for ${type} was changed somewhere else after you opened it. Nothing was saved. Reload to see the latest, then try again.`, true);
+      if (project.removed && g.goal) throw new Refused(`${project.name} was removed, so it can't get a goal.`);
+      // The latest row is the one that counts, so that is the one to change.
+      const row = there.filter((r) => r.get("Project ID") === project.id && monthOf(sheetDate(r.raw("Month"))) === month && nameKey(r.get("Output type")) === typed).pop(), cells = { Goal: g.goal || "", "Updated at": stamp, "Updated by": v.name };
+      if (row) edits.push({ tab: "Project Goals", row: row.n, cells }); else edits.push({ tab: "Project Goals", cells: { Month: { date: `${month}-01` }, "Project ID": project.id, Project: project.name, "Output type": type, ...cells } });
+      edits.push({ tab: "Change Log", cells: { "Changed at": stamp, "Changed by": v.name, "What changed": `Goal, ${project.name}, ${monthName(month)}, ${type}`, Before: number(is), After: number(g.goal) } });
+    }
+    return edits;
+  }
+
   const person = s.employees.find((e) => e.id === c.emp);
   if (!person || !can(v, "view", c.emp)) throw new Refused("You can't change this person's entries.");
 
-  type Row = { n: number; get: (c: string) => string; raw: (c: string) => Cell };
-  const rows = (tab: string): Row[] => {
-    const head = (tabs[tab]?.[0] ?? []).map((x) => nameKey(String(x)));
-    return (tabs[tab] ?? []).slice(1).map((cells, i) => { const raw = (c: string): Cell => cells[head.indexOf(nameKey(c))] ?? ""; return { n: i + 2, raw, get: (c: string) => String(raw(c)).trim() }; });
-  };
+  const rows = (tab: string) => rowsIn(tabs, tab);
   const add = (tab: string, cells: Edit["cells"]) => edits.push({ tab, cells });
   const set = (tab: string, row: number, cells: Edit["cells"]) => edits.push({ tab, row, cells });
   const by = { "Updated at": stamp, "Updated by": v.name };

@@ -59,7 +59,7 @@ export async function readTabs(g: Google): Promise<Tabs> {
 let tabIds: { sheet: string; ids: Record<string, number> } | undefined;
 /** All the edits go through together, or none do. */
 export async function writeTabs(g: Google, tabs: Tabs, edits: Edit[]) {
-  if (tabIds?.sheet !== g.id) {
+  if (tabIds?.sheet !== g.id || edits.some((e) => !(e.tab in tabIds!.ids))) { // also when a tab was added since
     const { sheets } = await call<{ sheets: { properties: { sheetId: number; title: string } }[] }>(g, "?fields=sheets.properties(sheetId,title)");
     tabIds = { sheet: g.id, ids: Object.fromEntries(sheets.map((s) => [s.properties.title, s.properties.sheetId])) };
   }

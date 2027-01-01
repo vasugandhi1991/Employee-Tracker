@@ -9,7 +9,7 @@ import { planChange, Refused, type Change } from "./changes.ts";
 import { todayIn, type State } from "./data.ts";
 import { applyEdits, type Edit } from "./edits.ts";
 import { connect, readTabs, writeTabs } from "./google.ts";
-import { fromSheet, type Problem, type Tabs } from "./sheet.ts";
+import { emptyTab, fromSheet, type Problem, type Tabs } from "./sheet.ts";
 
 /** Where the data lives: the Google Sheet, or without a key the private copy made by scripts/snapshot.py. */
 type Store = { live: boolean; read: () => Promise<Tabs>; write: (tabs: Tabs, edits: Edit[]) => Promise<void> };
@@ -18,7 +18,7 @@ async function store(): Promise<Store | null> {
   const google = await connect();
   if (google) return { live: true, read: () => readTabs(google), write: (tabs, edits) => writeTabs(google, tabs, edits) };
   try { await readFile(COPY); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
-  return { live: false, read: async () => ({ "Change Log": [], ...JSON.parse(await readFile(COPY, "utf8")) }), write: (tabs, edits) => writeFile(COPY, JSON.stringify(applyEdits(tabs, edits), null, 1)) };
+  return { live: false, read: async () => ({ "Change Log": [], "Project Goals": emptyTab("Project Goals"), ...JSON.parse(await readFile(COPY, "utf8")) }), write: (tabs, edits) => writeFile(COPY, JSON.stringify(applyEdits(tabs, edits), null, 1)) };
 }
 
 // Pages opened within a few seconds share one read, to stay well under Google's limit. Saving always reads afresh.

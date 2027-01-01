@@ -17,8 +17,13 @@ export type Day = { type: DayType; lunch: number; remarks: string; improve: stri
 export type Line = { metric: string; qty: number; note: string };
 export type Output = { lines: Line[] };
 /** Rules from the sheet's Settings tab. */
+/** Whether someone's tasks or entries add to a goal. */
+export const addsTo = (s: State, emp: string, g: Pick<Goal, "project" | "type">) => s.activities.some((a) => a.emp === emp && a.project === g.project
+  && (a.metrics.some((m) => nameKey(outputType(m, s.outputTypes)) === nameKey(g.type)) || Object.entries(s.out).some(([k, o]) => k.startsWith(`${emp}|`) && k.endsWith(`|${a.id}`) && o.lines.some((l) => l.metric && nameKey(outputType(l.metric, s.outputTypes)) === nameKey(g.type)))));
 export type Settings = { /** First day tracked, or empty for no limit. */ start: string; timezone: string; lunch: number; /** Days back an employee can edit. */ editDays: number; /** Behind means under this share of target. */ behind: number; /** Whether managers can correct their team, not only view it. */ managersEdit: boolean };
 export const DEFAULTS: Settings = { start: "", timezone: "Asia/Kolkata", lunch: 0.75, editDays: 1, behind: 0.9, managersEdit: false };
+/** How many of one kind of output a whole project should produce in a month. */
+export type Goal = { project: string; /** yyyy-mm */ month: string; /** As in outputTypes. */ type: string; goal: number; /** Set for a manager when people outside their team add to it too, so what they can see is not the whole count. */ partial?: boolean };
 export type State = {
   settings: Settings;
   depts: Dept[];
@@ -28,6 +33,7 @@ export type State = {
   outputs: Record<string, string[]>;
   /** The kind of each output without its brand, by nameKey, so "Feviseal AI reels" and "AI reels" count together. */
   outputTypes: Record<string, string>;
+  goals: Goal[];
 };
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -286,7 +292,7 @@ export function seed(today: string): State {
   });
   const outputs = Object.fromEntries(depts.map((d) => [d.id, [...new Set(activities.filter((a) => employees.find((e) => e.id === a.emp)!.dept === d.id).flatMap((a) => a.metrics))]]));
   const outputTypes = Object.fromEntries(Object.values(outputs).flat().map((n) => [nameKey(n), sampleType(n)]));
-  const s: State = { settings: DEFAULTS, outputTypes, depts, employees, projects, activities, schedules, time: {}, notes: {}, out: {}, days: {}, outputs };
+  const s: State = { settings: DEFAULTS, outputTypes, depts, employees, projects, activities, schedules, time: {}, notes: {}, out: {}, days: {}, outputs, goals: [["pidilite", "Creators locked", 60], ["pidilite", "AI reels", 90], ["sample", "Creators hunted", 40]].map(([project, type, goal]) => ({ project, month: monthOf(today), type, goal }) as Goal) };
   let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
   for (const d of range(start, today)) employees.forEach((e, i) => {
     if (weekday(d) === 6) return;

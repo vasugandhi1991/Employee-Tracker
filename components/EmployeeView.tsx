@@ -18,25 +18,29 @@ export default function EmployeeView({ emp, ...p }: ViewProps & { emp: string })
   const weekly = sum(planFor(state, emp, today).week);
   const locked = !dayOpen(state, emp, date, today);
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
+  const missed = periodStats(state, emp, days[0], today, today).missing, open = missed.filter((d) => dayOpen(state, emp, d, today)), shut = missed.filter((d) => !open.includes(d));
+  const go = (d: string) => { if (d !== date && p.leave()) { p.dirty.current = false; setDate(d); setMsg(""); } };
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className={tab === "summary" ? "" : "mx-auto max-w-5xl"}>
       <Nav label="Your views" items={[["day", "Log my day"], ["summary", "My summary"]]} current={tab} onPick={(id) => { if (id !== tab && p.leave()) { p.dirty.current = false; setTab(id); setMsg(""); } }} />
       {tab === "summary" ? <EmployeeSummary state={state} emp={emp} today={today} /> : <>
-      <Banner title={`Hi ${person.name}, log your day`} sub={`This week so far: ${h(week.logged)} logged. Your weekly hours are ${h(weekly)}.`}>
-        {weekly > 0 && <div className="w-full sm:w-64" aria-hidden><p className="num text-3xl sm:text-right font-medium tracking-tight">{Math.round((week.logged / weekly) * 100)}% <span className="text-sm tracking-normal">of your week</span></p>
-          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/60"><div className="grow h-full origin-left rounded-full bg-ink" style={{ width: `${Math.min(100, (week.logged / weekly) * 100)}%` }} /></div></div>}
-      </Banner>
-      <Punch state={state} emp={emp} today={today} save={p.save} onSaved={setMsg} />
+      <div className="hello">
+        <Banner title={state.days[key(emp, today)]?.submitted ? `${person.name}, today is in` : `Hi ${person.name}, log your day`} sub={<>{weekly > 0 ? `${h(week.logged)} of ${h(weekly)} done this week.` : "Your working hours aren't set yet."}{shut.length > 0 && ` ${shut.map(nice).join("; ")} ${shut.length > 1 ? "weren't" : "wasn't"} sent in and ${shut.length > 1 ? "are" : "is"} locked now. Ask your admin to unlock ${shut.length > 1 ? "them" : "it"}.`}</>}>
+          {weekly > 0 && <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/60" aria-hidden><div className="sweep h-full origin-left rounded-full bg-ink" style={{ width: `${Math.min(100, (week.logged / weekly) * 100)}%` }} /></div>}
+          {open.length > 0 && <div className="flex flex-wrap gap-2">{open.map((d) => <button key={d} type="button" className="btn" onClick={() => go(d)}>Fill in {nice(d)}</button>)}</div>}
+        </Banner>
+        <Punch state={state} emp={emp} today={today} save={p.save} onSaved={setMsg} />
+      </div>
       <div className="grid grid-cols-7 gap-1 sm:gap-2">
         {days.map((d) => {
           const day = state.days[key(emp, d)];
           const text = day?.submitted ? (day.type !== "Leave" ? h(loggedOn(state, emp, d)) : day.type) : targetOn(state, emp, d) === 0 ? "Off" : d === today ? "To do" : "Missing";
           const goal = targetOn(state, emp, d), done = loggedOn(state, emp, d);
-          return <button key={d} aria-label={`${d === today ? "Today" : nice(d)}, ${text}`} data-state={day?.submitted ? "done" : text} aria-pressed={d === date} onClick={() => { if (d !== date && p.leave()) { p.dirty.current = false; setDate(d); setMsg(""); } }}
+          return <button key={d} aria-label={`${d === today ? "Today" : nice(d)}, ${text}`} data-state={day?.submitted ? "done" : text} aria-pressed={d === date} onClick={() => go(d)}
             className="pick day num">
             {d === today ? "Today" : nice(d).slice(0, 3)}<strong>{Number(d.slice(8))}</strong>
             <span className={text === "Missing" ? "font-medium text-bad" : "text-soft"}>{text}</span>
-            <span className="fill">{done > 0 && <i className="grow" style={{ width: `${goal > 0 ? Math.min(100, (done / goal) * 100) : 100}%` }} />}</span>
+            <span className="fill">{done > 0 && <i className="sweep" style={{ width: `${goal > 0 ? Math.min(100, (done / goal) * 100) : 100}%` }} />}</span>
           </button>;
         })}
       </div>
