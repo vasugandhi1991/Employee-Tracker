@@ -6,7 +6,7 @@ import { share, type Week } from "@/lib/insight";
 const short = (d: string) => nice(d).replace(/^\w+,? /, "");
 
 /** Share of target week by week, with the line to reach. One week alone has no direction, so nothing is drawn. */
-export default function Trend({ weeks, children, id }: { weeks: Week[]; children?: ReactNode; id?: string }) {
+export default function Trend({ weeks, behind, children, id }: { weeks: Week[]; /** Under this share of target, staying level is not good news. */ behind: number; children?: ReactNode; id?: string }) {
   const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
   if (weeks.length < 2) return null;
   const top = Math.max(120, ...weeks.map((w) => Math.min(200, share(w)) + 20)), x = (i: number) => ((i + 0.5) / weeks.length) * 100, y = (w: Week) => 100 - (Math.min(200, share(w)) / top) * 100;
@@ -14,7 +14,7 @@ export default function Trend({ weeks, children, id }: { weeks: Week[]; children
   const say = (w: Week) => `${short(w.from)} to ${short(w.to)}: ${h(w.spent)} of ${h(w.target)}, ${share(w)}%${w.missing ? `, ${w.missing} not submitted` : ""}`;
   const last = weeks[weeks.length - 1], prev = weeks[weeks.length - 2], off = share(last) - share(prev);
   return <section id={id} className="card p-5" aria-labelledby={`${id ?? "own"}-trend`}>
-    <h2 id={`${id ?? "own"}-trend`}>{Math.abs(off) < 5 ? "Holding steady" : off > 0 ? "Getting better" : "Slipping"}</h2>
+    <h2 id={`${id ?? "own"}-trend`}>{Math.abs(off) < 5 ? (last.spent < last.target * behind ? "Still behind" : "Holding steady") : off > 0 ? "Getting better" : "Slipping"}</h2>
     <p className="num text-sm text-soft">{last.now ? "This week so far" : "The latest week"} is at {share(last)}% of target, after {share(prev)}% the week before.{last.missing > 0 && ` ${last.missing} ${last.missing === 1 ? "day" : "days"} not submitted ${last.missing === 1 ? "counts" : "count"} as no hours.`}</p>
     {tip && <p className="tip num" style={{ left: tip.x, top: tip.y }} aria-hidden>{tip.text}</p>}
     <div className="trend num" onPointerLeave={() => setTip(null)}>

@@ -31,7 +31,7 @@ export default function TeamOverview(p: Props) {
     <RightNow state={state} today={p.today} />
     <div className="col at-main">
     <Fold id="team" title="Team" sub={`A full bar means the target was met${project ? " on this project" : ""}`}><Board {...p} /></Fold>
-    {!project && <Trend id="trend" weeks={weeksUpTo(state, state.employees.map((e) => e.id), p.dates[p.dates.length - 1], p.today)}>{(up || down) && <p className="mt-3 flex flex-wrap gap-1.5">{up && moved(up, "improved")}{down && moved(down, "slipped")}</p>}</Trend>}
+    {!project && <Trend id="trend" behind={state.settings.behind} weeks={weeksUpTo(state, state.employees.map((e) => e.id), p.dates[p.dates.length - 1], p.today)}>{(up || down) && <p className="mt-3 flex flex-wrap gap-1.5">{up && moved(up, "improved")}{down && moved(down, "slipped")}</p>}</Trend>}
     </div>
     <div className="col at-side">
     <Attention {...p} />

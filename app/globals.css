@@ -32,7 +32,7 @@ dialog { color: var(--ink); }
 table, dl, .num { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
-/* One feel for all motion: quick, no bounce. Movement only for people who allow it; see the end of the file. */
+/* Small changes are quick and plain. Things with weight, in motion.css, spring. Movement only for people who allow it; see the end of the file. */
 :root { --out: cubic-bezier(.2, .8, .2, 1); --fast: .14s; }
 
 @layer components {
@@ -181,7 +181,7 @@ table, dl, .num { font-variant-numeric: tabular-nums; }
 .now { display: flex; align-items: center; gap: .75rem; padding: .6rem .8rem; border-radius: 10px; background: var(--wash); }
 
 /* The team on one screen. Phones get the same order of importance, one under another. */
-.bento { display: grid; gap: 1rem; } .bento > * { margin: 0; min-width: 0; }
+.bento { display: grid; gap: 1rem; } .bento > :not(dialog) { margin: 0; min-width: 0; }
 @media (min-width: 1024px) {
   .bento { grid-template-columns: minmax(0, 2.1fr) minmax(19rem, 1fr); align-items: start; } .bento > .at-head, .bento > .at-now { align-self: stretch; }
   .col { display: grid; gap: 1rem; } .col > * { margin: 0; min-width: 0; } #output { grid-column: 1 / -1; }
@@ -191,8 +191,8 @@ table, dl, .num { font-variant-numeric: tabular-nums; }
 .at-head { justify-content: flex-start; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
 .tools-end { display: flex; flex-wrap: wrap; gap: .5rem; } .tools-end select { width: auto; } .tools .switch button { white-space: nowrap; }
-.dial { flex: none; width: 8.25rem; height: 8.25rem; } .dial circle { fill: none; stroke: rgb(20 20 20 / .16); stroke-width: 13; } .dial .dial-on { stroke: #141414; stroke-linecap: round; }
-.dial text { fill: #141414; } .dial-big { font-size: 27px; font-weight: 500; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .dial-small { font-size: 11.5px; }
+.dial { position: relative; display: block; flex: none; width: 8.25rem; height: 8.25rem; color: #141414; } .dial circle { fill: none; stroke: rgb(20 20 20 / .16); stroke-width: 13; } .dial .dial-on { stroke: #141414; stroke-linecap: round; }
+.dial-say { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; line-height: 1.2; } .dial-big { font-size: 1.85rem; font-weight: 500; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .dial-small { font-size: .8rem; }
 .faces { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.1rem, 1fr)); gap: .6rem .35rem; margin-top: .85rem; text-align: center; }
 .faces .avatar { position: relative; margin: 0 auto .25rem; } .faces li:not([data-is="active"]) .avatar { background: var(--track); color: var(--soft); } .faces li:not([data-is="active"]) { color: var(--soft); }
 .faces li[data-is="active"] .avatar::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: .9rem; height: .9rem; border: 3px solid var(--panel); border-radius: 99px; background: #1f9d57; } [data-theme="dark"] .faces li[data-is="active"] .avatar::after { background: #3ecf7f; }
@@ -230,10 +230,6 @@ table, dl, .num { font-variant-numeric: tabular-nums; }
 .bars-plot i { width: 36%; max-width: 1.5rem; border-radius: 4px 4px 0 0; background: var(--bar); transform-origin: bottom; } .bars-plot i.goal { background: var(--goal); }
 .bars-plot b { position: absolute; top: calc(100% + .4rem); font-size: .75rem; font-weight: 400; color: var(--soft); white-space: nowrap; }
 
-/* Theme button: the moon's shadow slides over the sun as its rays pull in. */
-.theme { position: relative; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none; cursor: pointer; border-radius: 10px; color: var(--ink); transition: background-color var(--fast); } .theme:hover { background: var(--track); }
-.theme .bite { transform: translate(14px, -12px); } .theme .orb, .theme .rays { transform-origin: 12px 12px; }
-[data-theme="dark"] .theme { color: #ffc46b; } [data-theme="dark"] .theme .bite { transform: translate(5px, -4px); } [data-theme="dark"] .theme .orb { transform: scale(1.7); } [data-theme="dark"] .theme .rays { transform: rotate(-60deg) scale(.4); opacity: 0; }
 /* The new theme spreads from the button inside a soft circle, with a glowing edge just ahead of it. */
 @property --r { syntax: "<length>"; inherits: true; initial-value: 0px; }
 .ember { position: fixed; inset: 0; pointer-events: none; }
@@ -249,7 +245,7 @@ table, dl, .num { font-variant-numeric: tabular-nums; }
   .day { font-size: .6875rem; }
   .entry-top { flex-wrap: wrap; } .entry-top > div:first-of-type { flex-basis: calc(100% - 6rem); } .entry-top .stepper { order: 2; flex: 1 1 100%; } .stepper input { flex: 1; text-align: center; } .entry-body, .entry-more, .entry-said { margin-left: 0; } .made-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .week-set { gap: .3rem; } .trend li:nth-child(even):not(:last-child) > span:not(.sr-only) { display: none; }
   .board-row { grid-template-columns: minmax(0, 1fr) 9.5rem; } .board-row .cells { grid-column: 1 / -1; grid-row: 2; gap: 2px; } .board-head { display: none; } .cell { height: 1.75rem; } .key-cell { height: 1rem; }
-  .dial { width: 6.5rem; height: 6.5rem; } .at-head { gap: 1rem; } .at-head > div { flex-basis: 9rem; } .at-head h1 { font-size: 1.5rem; }
+  .dial { width: 6.5rem; height: 6.5rem; } .dial-big { font-size: 1.45rem; } .dial-small { font-size: .7rem; } .at-head { gap: 1rem; } .at-head > div { flex-basis: 9rem; } .at-head h1 { font-size: 1.5rem; }
   .tools, .tools-end { width: 100%; } .tools .switch { flex: 1 1 100%; max-width: calc(100% + 2rem); } .tools-end > select { flex: 1 1 40%; } .tools-end > .btn { flex: 1 1 30%; }
 }
 /* Phones: tighter spacing and sideways scrolling rows. */
@@ -267,7 +263,6 @@ table, dl, .num { font-variant-numeric: tabular-nums; }
 @keyframes fade { from { opacity: 0; } }
 .fade { animation: fade .16s ease-out; }
 @media (prefers-reduced-motion: no-preference) {
-  .btn:active:not(:disabled), .pick:active { scale: .97; }
   .tabs button::after { transition: scale .22s var(--out); }
   .save-bar .meter > i { transition: transform .35s var(--out); }
   .sweep { animation: grow-x .5s var(--out) backwards; }
@@ -276,14 +271,12 @@ table, dl, .num { font-variant-numeric: tabular-nums; }
   .fold > summary svg { transition: rotate .3s var(--out); }
   .fold { interpolate-size: allow-keywords; } .fold::details-content { height: 0; opacity: 0; overflow: clip; transition: height .35s var(--out), opacity .25s, content-visibility .35s allow-discrete; } .fold[open]::details-content { height: auto; opacity: 1; }
   .punch::before { transition: clip-path .9s var(--out); }
-  .theme .bite, .theme .orb, .theme .rays { transition: transform .6s var(--out), opacity .3s; }
   .bars-plot i { animation: grow-y .55s calc(var(--i) * 18ms) var(--out) backwards; transition: height .4s var(--out); } .bars-plot i:not(.goal) { animation-delay: calc(var(--i) * 18ms + 90ms); }
   .cell i { animation: grow-y .5s calc(var(--i) * 18ms) var(--out) backwards; }
   .dial-on { animation: ring .9s .1s var(--out) backwards; }
   .bone { animation: bone 1s ease-in-out infinite alternate; }
-  dialog[open] { transition: opacity .2s var(--out), translate .2s var(--out); }
   dialog::backdrop { transition: opacity .2s; }
-  @starting-style { dialog[open] { opacity: 0; translate: 0 12px; } dialog[open]::backdrop { opacity: 0; } }
+  @starting-style { dialog[open]::backdrop { opacity: 0; } }
 }
 @keyframes grow-y { from { transform: scaleY(0); } }
 @keyframes grow-x { from { transform: scaleX(0); } }

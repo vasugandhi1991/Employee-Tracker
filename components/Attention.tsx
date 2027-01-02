@@ -7,6 +7,9 @@ import { LONG, longDays, silentDays, silentTasks, withoutHours } from "@/lib/ins
 import type { Problem } from "@/lib/sheet";
 import type { Saved } from "@/lib/source";
 import type { PersonRow } from "./Performance";
+import Metal from "./motion/Metal";
+import Morph from "./motion/Morph";
+import Odometer from "./motion/Odometer";
 import { about } from "./TeamOverview";
 
 /** What someone who may correct the team can do from here. Managers who can only look don't get one. */
@@ -20,7 +23,7 @@ export default function Attention({ state, people, dates, today, project, onOpen
   const unsent = people.filter((x) => x.missing.length).sort((a, b) => b.missing.length - a.missing.length);
   const silent = people.map((x) => ({ ...x, hours: sum(silentTasks(x.rows).map((r) => r.spent)) })).filter((x) => x.hours > 0).sort((a, b) => b.hours - a.hours);
   const unset = project ? [] : people.filter((x) => withoutHours(state, x.e, today)), days = sum(unsent.map((x) => x.missing.length));
-  const items: { id: string; big: ReactNode; text: string; who: { id: string; name: string; n?: string; fix: ReactNode }[] }[] = [
+  const items: { id: string; big: string | number; text: string; who: { id: string; name: string; n?: string; fix: ReactNode }[] }[] = [
     { id: "days", big: days, text: days === 1 ? "day not submitted" : "days not submitted", who: unsent.map((x) => ({ id: x.e.id, name: x.e.name, n: String(x.missing.length), fix: act && <Missing state={state} emp={x.e.id} name={x.e.name} days={x.missing} act={act} /> })) },
     { id: "output", big: about(sum(silent.map((x) => x.hours))), text: "logged with no output", who: silent.map((x) => ({ id: x.e.id, name: x.e.name, n: about(x.hours), fix: act && <Silent emp={x.e.id} days={silentDays(state, x.e.id, x.rows, dates)} tasks={silentTasks(x.rows).map((r) => r.task.name)} act={act} /> })) },
     { id: "hours", big: unset.length, text: unset.length === 1 ? "person has no working hours set" : "people have no working hours set", who: unset.map((x) => ({ id: x.e.id, name: x.e.name, fix: act && <SetHours emp={x.e.id} name={x.e.name} today={today} act={act} /> })) },
@@ -31,9 +34,9 @@ export default function Attention({ state, people, dates, today, project, onOpen
   return <section className="card at-act p-5" aria-labelledby="attention">
     <h2 id="attention">Needs attention</h2>
     {!items.length && !problems.length ? <p className="mt-2 text-sm text-soft">Nothing right now. Every day is in and every task has output.</p> :
-      <ul className="mt-3 grid gap-4">{items.map((x) => { const on = act && x.who.find((w) => open === `${x.id} ${w.id}`), few = wide.includes(x.id) ? x.who : x.who.slice(0, 6); return <li key={x.id}>
-        <p className="flex items-baseline gap-2"><strong className="num text-2xl leading-none font-medium tracking-tight">{x.big}</strong><span className="text-sm">{x.text}</span></p>
-        <p className="mt-2 flex flex-wrap gap-1.5">{few.map((w) => <button key={w.id} type="button" className="who num" aria-expanded={act ? w === on : undefined} onClick={() => (act ? setOpen(w === on ? "" : `${x.id} ${w.id}`) : onOpen(w.id))}>{w.name}{w.n && <b>{w.n}</b>}</button>)}{few.length < x.who.length && <button type="button" className="btn btn-quiet !min-h-[1.9rem] !px-2" onClick={() => setWide([...wide, x.id])}>{x.who.length - few.length} more</button>}</p>
+      <ul className="cascade mt-3 grid gap-4">{items.map((x) => { const on = act && x.who.find((w) => open === `${x.id} ${w.id}`), few = wide.includes(x.id) ? x.who : x.who.slice(0, 6); return <li key={x.id}>
+        <p className="flex items-baseline gap-2"><strong className="num text-2xl leading-none font-medium tracking-tight"><Odometer>{String(x.big)}</Odometer></strong><span className="text-sm">{x.text}</span></p>
+        <p className="stagger mt-2 flex flex-wrap gap-1.5">{few.map((w) => <button key={w.id} type="button" className="who num" aria-expanded={act ? w === on : undefined} onClick={() => (act ? setOpen(w === on ? "" : `${x.id} ${w.id}`) : onOpen(w.id))}>{w.name}{w.n && <b>{w.n}</b>}</button>)}{few.length < x.who.length && <button type="button" className="btn btn-quiet !min-h-[1.9rem] !px-2" onClick={() => setWide([...wide, x.id])}>{x.who.length - few.length} more</button>}</p>
         {on && <div key={on.id} className="fix fade">{on.fix}{x.id !== "hours" && <button type="button" className="btn btn-quiet mt-1 !min-h-8 !px-2" onClick={() => onOpen(on.id)}>Open {on.name}&apos;s page</button>}</div>}
       </li>; })}
       {problems.length > 0 && <li><details><summary className="cursor-pointer"><strong className="num mr-2 text-2xl leading-none font-medium tracking-tight">{problems.length}</strong><span className="text-sm">{problems.length === 1 ? "thing" : "things"} to fix in the Google Sheet</span></summary>
@@ -59,10 +62,10 @@ function Missing({ state, emp, name, days, act }: { state: State; emp: string; n
   };
   return <>
     {ask.length > 0 ? <div><p>Mark {ask.length === 1 ? nice(ask[0]) : `all ${ask.length} empty days, ${nice(ask[ask.length - 1])} to ${nice(ask[0])},`} as leave for {name}? {name} will see this.</p>
-      <p className="mt-2 flex gap-2"><button type="button" className="btn btn-main !min-h-9" disabled={!!busy} onClick={leave}>{busy || "Mark as leave"}</button><button type="button" className="btn !min-h-9" disabled={!!busy} onClick={() => setAsk([])}>Cancel</button></p></div>
+      <p className="stagger mt-2 flex gap-2"><Metal type="button" className="!min-h-9" disabled={!!busy} onClick={leave}><Morph>{busy || "Mark as leave"}</Morph></Metal><button type="button" className="btn !min-h-9" disabled={!!busy} onClick={() => setAsk([])}>Cancel</button></p></div>
     : <><ul>{(all ? list : list.slice(0, FEW)).map((d) => { const spent = loggedOn(state, emp, d); return <li key={d} className="fix-row"><span className="num grow">{nice(d)}{spent > 0 && <span className="text-soft">, {h(spent)} not sent</span>}</span>
         <button type="button" className="fix-do" aria-label={`Fill in ${nice(d)}`} onClick={() => act.onEdit(emp, d)}>Fill in</button>{!spent && <button type="button" className="fix-do" aria-label={`Mark ${nice(d)} as leave`} onClick={() => { setError(""); setAsk([d]); }}>Leave</button>}</li>; })}</ul>
-      <p className="flex flex-wrap gap-x-1">{list.length > FEW && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${list.length}`}</button>}
+      <p className="flex flex-wrap gap-x-1">{list.length > FEW && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => setAll(!all)}><Morph>{all ? "Show fewer" : `Show all ${list.length}`}</Morph></button>}
         {empty.length > 1 && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => { setError(""); setAsk(empty); }}>Mark all as leave</button>}</p></>}
     {error && <p role="alert" className="mt-2 font-medium text-bad">{error}</p>}
   </>;
@@ -72,7 +75,7 @@ function Missing({ state, emp, name, days, act }: { state: State; emp: string; n
 function Silent({ emp, days, tasks, act }: { emp: string; days: string[]; tasks: string[]; act: Act }) {
   const [all, setAll] = useState(false), list = [...days].reverse();
   return <><p className="text-soft">{tasks.join(", ")}. Choose a day to add the output.</p>
-    <p className="mt-2 flex flex-wrap gap-1.5">{(all ? list : list.slice(0, 6)).map((d) => <button key={d} type="button" className="fix-do num" onClick={() => act.onEdit(emp, d)}>{nice(d)}</button>)}{list.length > 6 && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${list.length}`}</button>}</p></>;
+    <p className="mt-2 flex flex-wrap gap-1.5">{(all ? list : list.slice(0, 6)).map((d) => <button key={d} type="button" className="fix-do num" onClick={() => act.onEdit(emp, d)}>{nice(d)}</button>)}{list.length > 6 && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => setAll(!all)}><Morph>{all ? "Show fewer" : `Show all ${list.length}`}</Morph></button>}</p></>;
 }
 
 /** Long days, longest first. Either the plan is too big or the work needs sharing, so both are in reach. */

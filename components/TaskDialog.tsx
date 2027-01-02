@@ -1,12 +1,15 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { outputName, type Activity } from "@/lib/data";
 import type { ViewProps } from "./App";
+import { useGenie } from "./motion/genie";
+import Metal from "./motion/Metal";
+import Morph from "./motion/Morph";
 
 /** Add, edit or remove one of the employee's own tasks. Targets are set in the Input table. */
 export default function TaskDialog({ state, save: send, emp, task, onClose }: Pick<ViewProps, "state" | "save"> & { emp: string; task?: Activity; onClose: (saved?: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
+  useGenie(ref);
   const dept = state.employees.find((e) => e.id === emp)!.dept, listed = state.outputs[dept] ?? [];
   const projects = state.projects.filter((p) => (p.depts.includes(dept) && !p.removed) || p.id === task?.project);
   const [name, setName] = useState(task?.name ?? "");
@@ -60,8 +63,8 @@ export default function TaskDialog({ state, save: send, emp, task, onClose }: Pi
         </fieldset>
         <p className="text-sm text-soft">Set its target hours in the Input table.</p>
         {error && <p role="alert" className="text-sm font-medium text-bad">{error}</p>}
-        <div className="flex flex-wrap gap-2">
-          <button className="btn btn-main" disabled={busy}>{busy ? "Saving…" : task ? "Save task" : "Add task"}</button>
+        <div className="stagger flex flex-wrap gap-2">
+          <Metal disabled={busy}><Morph>{busy ? "Saving…" : task ? "Save task" : "Add task"}</Morph></Metal>
           <button type="button" className="btn" disabled={busy} onClick={() => onClose()}>Cancel</button>
           {task && <button type="button" className="btn ml-auto !text-bad" disabled={busy} onClick={remove}>Remove task</button>}
         </div>

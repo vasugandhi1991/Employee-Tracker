@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connection } from "next/server";
 import { scope, viewerFor, type Viewer } from "./access.ts";
-import { signedInEmail, testLogin } from "./auth.ts";
+import { signedInEmail, testNeedsCode, testOpen } from "./auth.ts";
 import { planChange, Refused, type Change } from "./changes.ts";
 import { todayIn, type State } from "./data.ts";
 import { applyEdits, type Edit } from "./edits.ts";
@@ -21,20 +21,21 @@ async function store(): Promise<Store | null> {
   return { live: false, read: async () => ({ "Change Log": [], "Project Goals": emptyTab("Project Goals"), ...JSON.parse(await readFile(COPY, "utf8")) }), write: (tabs, edits) => writeFile(COPY, JSON.stringify(applyEdits(tabs, edits), null, 1)) };
 }
 
-// Pages opened within a few seconds share one read, to stay well under Google's limit. Saving always reads afresh.
+// Pages opened within a few seconds share one read, to stay well under Google's limit, and its result: working through a year
+// of rows for every page at once would run a small server out of memory. Saving always reads afresh.
 const FRESH = 5_000;
-let recent: { at: number; tabs: Promise<Tabs> } | undefined;
+let recent: { at: number; made: Promise<Made> } | undefined;
 function read(from: Store) {
   if (!recent || Date.now() - recent.at > FRESH) {
-    const mine = recent = { at: Date.now(), tabs: from.read() };
-    mine.tabs.catch(() => { if (recent === mine) recent = undefined; });
+    const mine = recent = { at: Date.now(), made: from.read().then(fromSheet) };
+    mine.made.catch(() => { if (recent === mine) recent = undefined; });
   }
-  return recent.tabs;
+  return recent.made;
 }
 
 /** Everything the signed-in person's browser may have. */
 export type Sheet = { viewer: Viewer; state: State; /** Changes when the data does. */ stamp: string; /** For admins. */ problems: Problem[]; /** Whether this is the Google Sheet, not a copy on this computer. */ live: boolean };
-export type Visit = { kind: "sample" } | { kind: "signed-out"; testers: { email: string; label: string }[] } | { kind: "unknown"; email: string } | { kind: "in"; sheet: Sheet };
+export type Visit = { kind: "sample" } | { kind: "signed-out"; testers: { email: string; label: string }[]; /** Test sign-in is on, but waits for its code. */ askCode: boolean } | { kind: "unknown"; email: string } | { kind: "in"; sheet: Sheet };
 export type Saved = { ok: true; sheet: Sheet } | { ok: false; error: string; /** The page shows old data and needs a reload. */ conflict?: boolean };
 
 type Made = ReturnType<typeof fromSheet>;
@@ -49,8 +50,11 @@ export async function visit(): Promise<Visit> {
   await connection();
   const from = await store();
   if (!from) return { kind: "sample" }; // no real data here, as on the live site: the invented sample needs no sign-in
-  const made = fromSheet(await read(from)), email = await signedInEmail();
-  if (!email) return { kind: "signed-out", testers: testLogin ? made.people.map((p) => ({ email: p.email, label: `${p.name}, ${p.access.toLowerCase()}` })) : [] };
+  const made = await read(from), email = await signedInEmail();
+  if (!email) {
+    const open = await testOpen();
+    return { kind: "signed-out", askCode: testNeedsCode && !open, testers: open ? made.people.map((p) => ({ email: p.email, label: `${p.name}, ${p.access.toLowerCase()}` })) : [] };
+  }
   const viewer = viewerIn(made, email);
   return viewer ? { kind: "in", sheet: sheetFor(made, viewer, from.live) } : { kind: "unknown", email };
 }

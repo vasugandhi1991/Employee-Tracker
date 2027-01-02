@@ -9,6 +9,7 @@ import type { Saved, Sheet } from "@/lib/source";
 import Director from "./Director";
 import EmployeeView from "./EmployeeView";
 import ThemeToggle from "./ThemeToggle";
+import EdgeGlow from "./motion/EdgeGlow";
 import { Loading, NavSlot } from "./ui";
 
 export default function App({ sheet }: { sheet: Sheet | null }) {
@@ -58,6 +59,7 @@ export default function App({ sheet }: { sheet: Sheet | null }) {
   const props = { state, save, today, dirty, leave };
   return (
     <NavSlot value={slot}>
+      <EdgeGlow done />
       <header className="z-20 sm:sticky sm:top-0 border-b border-line bg-panel">
         <div className={`topbar mx-auto flex min-h-16 ${wide} flex-wrap items-center gap-x-6 px-4`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}

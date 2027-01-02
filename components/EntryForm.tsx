@@ -6,6 +6,10 @@ import { unlogged } from "@/lib/insight";
 import type { ViewProps } from "./App";
 import DayPies from "./DayPies";
 import TaskDialog from "./TaskDialog";
+import Metal from "./motion/Metal";
+import Morph from "./motion/Morph";
+import Odometer from "./motion/Odometer";
+import { bigAction } from "./motion/Waves";
 import { Check, ProjectTag } from "./ui";
 
 type Props = Omit<ViewProps, "leave" | "today"> & { emp: string; date: string; locked?: boolean; director?: boolean; onSaved: (msg: string) => void };
@@ -98,6 +102,7 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
     if (busy) return;
     const wrong = working ? checkInput() ?? checkOutput() : null;
     if (wrong) return setError(wrong);
+    const sent = bigAction((e.nativeEvent as SubmitEvent).submitter);
     setBusy(true); setError(null);
     const r = await save({ kind: "day", emp, date, base, type: day.type, lunch: working ? num(day.lunch) : 0, remarks: day.remarks, improve: day.improve,
       lists: working ? Object.fromEntries(Object.entries(lists).filter(([id]) => tasks.some((a) => a.id === id))) : {},
@@ -107,7 +112,8 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
     if (!r.ok) return setError({ text: r.error, reload: r.conflict });
     setBase(dayStamp(r.sheet.state, emp, date)); setLists({}); setOut({}); setTargets({});
     dirty.current = false;
-    onSaved(`Saved ${person.name}'s entry for ${nice(date)}.`);
+    if (director) return onSaved(`Saved ${person.name}'s entry for ${nice(date)}.`); // correcting several days should stay quick
+    sent(working ? { title: saved.submitted ? "Your day is updated" : "Your day is in", value: h(total), note: target > 0 ? `${nice(date)}, ${h(target)} planned` : nice(date) } : { title: "Leave is logged", note: nice(date) });
   };
   const planned = tasks.filter((a) => taskTarget(state, a, date) > 0 || shown.includes(a.id) || !first.includes(a.id)), list = planned.length ? planned : tasks, others = tasks.filter((a) => !list.includes(a));
   const extra = working ? unlogged(saved, num(day.lunch) || 0, total) : 0;
@@ -138,7 +144,7 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
         </div>
         {naming?.task === a.id && <div className="mt-3 flex flex-wrap items-end gap-2"><label className="grow text-[.8125rem] sm:max-w-80">New output name
           <input autoFocus className="field mt-1" maxLength={50} placeholder="For example, Invoices cleared" value={naming.text} onChange={(e) => setNaming({ task: a.id, text: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addTo(a, naming.text); } }} /></label>
-          <button type="button" className="btn btn-main !min-h-10" disabled={!naming.text.trim()} onClick={() => addTo(a, naming.text)}>Add</button><button type="button" className="btn" onClick={() => setNaming(null)}>Cancel</button></div>}
+          <Metal type="button" className="!min-h-10" disabled={!naming.text.trim()} onClick={() => addTo(a, naming.text)}>Add</Metal><button type="button" className="btn" onClick={() => setNaming(null)}>Cancel</button></div>}
         <input className="field mt-3" maxLength={1000} aria-label={`${at}, note on the output`} placeholder={d.items.some((x) => num(x.qty) > 0) ? "Add a note (optional)" : "Nothing to count? Say what you did"} value={d.note} onChange={(e) => change(a, { note: e.target.value })} />
       </div>}
       {!open && said.length > 0 && <p className="entry-said">{said.join("; ")}</p>}
@@ -166,7 +172,7 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
             {working && !locked && tasks.length > 0 && <button type="button" className="btn btn-quiet !px-2 sm:ml-auto" onClick={copyLast}>Copy hours from last working day</button>}
           </div>
           {working && <><ul className="card entries">{list.map(row)}{!tasks.length && <li className="p-4 text-sm text-soft">No tasks yet. {director ? "Tasks are added by the person themselves." : "Add your first task to log hours."}</li>}</ul>
-            {!locked && (others.length > 0 || !director) && <div className="mt-3 flex flex-wrap items-center gap-1.5 text-sm">{others.length > 0 && <span className="mr-1 text-soft">Worked on something else?</span>}
+            {!locked && (others.length > 0 || !director) && <div className="stagger mt-3 flex flex-wrap items-center gap-1.5 text-sm">{others.length > 0 && <span className="mr-1 text-soft">Worked on something else?</span>}
               {others.map((a) => <button key={a.id} type="button" className="who" onClick={() => { setShown([...shown, a.id]); requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[id="task-${a.id}"] .stepper input`)?.focus()); }}>{a.name}<b>{projectName(a)}</b></button>)}
               {!director && <button type="button" className="btn btn-quiet !min-h-8 !px-2" onClick={() => setEditing("new")}>+ New task</button>}</div>}</>}
           {!working && <p className="card p-4 text-sm">{director ? "No hours are expected on a leave day." : "Enjoy the day off. No hours are expected; just submit it."}</p>}
@@ -182,10 +188,10 @@ export default function EntryForm({ state, save, emp, date, locked, director, di
           {extra > 0 && <p className="num mb-2 text-sm">{director ? "The punches show" : "Your punches show"} {h(extra)} more than is logged here, lunch left out. Is something missing?</p>}
           {error && <p role="alert" className="mb-2 text-sm font-medium text-bad">{error.text}{error.reload && <button type="button" className="ml-2 cursor-pointer underline" onClick={() => { dirty.current = false; location.reload(); }}>Reload</button>}</p>}
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-            <div className="grow sm:max-w-md"><p className="num text-sm"><strong className="text-lg">{h(total)}</strong> of {h(target)}{target > total && <span className="text-soft">, {h(sum([target, -total]))} to go</span>}{waiting > 0 && <span className="font-medium text-low">{". "}{waiting} {waiting === 1 ? "task needs" : "tasks need"} output</span>}</p>
+            <div className="grow sm:max-w-md"><p className="num text-sm"><strong className="text-lg"><Odometer>{h(total)}</Odometer></strong> of {h(target)}{target > total && <span className="text-soft">, {h(sum([target, -total]))} to go</span>}{waiting > 0 && <span className="font-medium text-low">{". "}{waiting} {waiting === 1 ? "task needs" : "tasks need"} output</span>}</p>
               {target > 0 && <div className="meter mt-1.5" aria-hidden><i style={{ width: "100%", transform: `scaleX(${Math.min(1, total / target)})` }} /></div>}</div>
             <div className="flex gap-2 max-sm:w-full max-sm:[&>button]:grow">
-              <button className="btn btn-main" disabled={busy}>{busy ? "Saving…" : director ? "Save changes" : saved.submitted ? "Update day" : "Submit day"}</button>
+              <Metal disabled={busy}><Morph>{busy ? "Saving…" : director ? "Save changes" : saved.submitted ? "Update day" : "Submit day"}</Morph></Metal>
             </div>
           </div>
         </div>}

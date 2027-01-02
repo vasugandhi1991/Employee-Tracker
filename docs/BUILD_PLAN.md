@@ -66,7 +66,7 @@ Each phase ends with something to try locally, and the next starts only after ap
 
 **Done when:** test logins for an employee, manager and admin each see only what the table above allows.
 
-**Built:** rules in `lib/access.ts`, sign-in in `lib/auth.ts`, and `visit()` in `lib/source.ts` is the only way data leaves the server. Phase 3 actions must call `can()` and `dayOpen()` before writing. `TEST_LOGIN=yes` in `.env.local` lists everyone for local testing and does nothing in a production build.
+**Built:** rules in `lib/access.ts`, sign-in in `lib/auth.ts`, and `visit()` in `lib/source.ts` is the only way data leaves the server. Phase 3 actions must call `can()` and `dayOpen()` before writing. `TEST_LOGIN=yes` in `.env.local` lists everyone for testing. On a host it also needs `TEST_CODE`, which testers type before the list appears.
 
 ### Phase 3. Saving to the sheet
 - One server action for each thing a person can do: save day, add or edit task, add output, set hours, unlock day.

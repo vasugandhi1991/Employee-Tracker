@@ -3,6 +3,10 @@ import { useState, type ReactNode } from "react";
 import { addDays, DAYS, gone, h, monday, nice, planFor, spreadWeek, sum } from "@/lib/data";
 import type { ViewProps } from "./App";
 import { realSplit } from "@/lib/insight";
+import Metal from "./motion/Metal";
+import Morph from "./motion/Morph";
+import Odometer from "./motion/Odometer";
+import { bigAction } from "./motion/Waves";
 import { Avatar, Banner, Fill, ProjectTag } from "./ui";
 
 export default function WorkingHours(p: ViewProps & { deptFilter: ReactNode; /** Who to open on. */ first?: string; onSaved: (m: string) => void }) {
@@ -13,7 +17,7 @@ export default function WorkingHours(p: ViewProps & { deptFilter: ReactNode; /**
     <>
       <Banner title={unset.length ? `${unset.length} ${unset.length === 1 ? "person has" : "people have"} no hours set` : "Everyone has hours set"} sub={unset.length ? "Until they do, nothing is expected of them and they won't show as behind." : "Choose someone to change what you expect from them."}>{p.deptFilter && <div>{p.deptFilter}</div>}</Banner>
       {!emp ? <p className="card p-4 text-sm text-soft">No one is in this department yet.</p> : <div className="grid items-start gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
-        <ul className="card p-2 max-lg:grid max-lg:grid-cols-2">{team.map((e) => <li key={e.id}><button type="button" aria-pressed={e.id === emp} className="line flex items-center gap-3" onClick={() => { if (e.id !== emp && p.leave()) { p.dirty.current = false; setEmp(e.id); p.onSaved(""); } }}>
+        <ul className="card cascade p-2 max-lg:grid max-lg:grid-cols-2">{team.map((e) => <li key={e.id}><button type="button" aria-pressed={e.id === emp} className="line flex items-center gap-3" onClick={() => { if (e.id !== emp && p.leave()) { p.dirty.current = false; setEmp(e.id); p.onSaved(""); } }}>
           <Avatar name={e.name} dept={e.dept} /><span className="min-w-0 grow"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><span className="truncate font-medium">{e.name}</span><span className={`num text-sm ${weekly(e.id) ? "text-soft" : "font-medium text-low"}`}>{weekly(e.id) ? h(weekly(e.id)) : "Not set"}</span></span>
             <span className="mt-1.5 block"><Fill value={weekly(e.id)} target={most} /></span></span></button></li>)}</ul>
         <Editor key={emp} emp={emp} {...p} />
@@ -22,7 +26,7 @@ export default function WorkingHours(p: ViewProps & { deptFilter: ReactNode; /**
   );
 }
 
-function Editor({ emp, state, save: send, today, dirty, onSaved }: ViewProps & { emp: string; onSaved: (m: string) => void }) {
+function Editor({ emp, state, save: send, today, dirty }: ViewProps & { emp: string }) {
   const person = state.employees.find((e) => e.id === emp)!;
   const acts = state.activities.filter((a) => a.emp === emp && !a.removed);
   const plan = planFor(state, emp, today), start = plan.week;
@@ -51,11 +55,11 @@ function Editor({ emp, state, save: send, today, dirty, onSaved }: ViewProps & {
     if ([...w, ...sp].some((x) => !Number.isFinite(x) || x < 0 || x > 24)) return setError("Each day and task must be a number from 0 to 24.");
     if (!Number.isFinite(n(total)) || sum(w) !== n(total)) return setError("The weekly total must be up to 168 hours, in steps of 0.25.");
     if (!from) return setError("Choose the date these hours start.");
-    setBusy(true); setError("");
+    const saved = bigAction((e.nativeEvent as SubmitEvent).submitter); setBusy(true); setError("");
     const r = await send({ kind: "hours", emp, from, week: w, targets: Object.fromEntries(acts.map((a, i) => [a.id, sp[i]])) });
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    dirty.current = false; onSaved(`Saved ${person.name}'s working hours: ${h(sum(w))} a week from ${nice(from)}.`);
+    dirty.current = false; saved({ title: `a week for ${person.name}`, value: h(sum(w)), note: `From ${nice(from)}` });
   };
   return (
     <form onSubmit={save} noValidate className="card p-5">
@@ -77,10 +81,10 @@ function Editor({ emp, state, save: send, today, dirty, onSaved }: ViewProps & {
             <input className="field !w-24 text-right" inputMode="decimal" value={split[a.id]} onChange={(e) => { setSplit({ ...split, [a.id]: e.target.value }); touch(); }} />
           </label>)}
         </div>
-        {!acts.length ? <p className="text-sm">No tasks yet. {person.name} adds them on Log my day.</p> : <div className="mt-4"><p className="num mb-1.5 flex justify-between gap-3 text-sm"><span><strong className="font-medium">{h(splitSum)}</strong><span className="text-soft"> of a {h(usual)} day</span></span><span className={splitSum === usual ? "text-good" : "font-medium text-low"}>{splitSum === usual ? "Adds up" : splitSum < usual ? `${h(sum([usual, -splitSum]))} not given to a task` : `${h(sum([splitSum, -usual]))} too much`}</span></p><Fill value={splitSum} target={usual} /></div>}
+        {!acts.length ? <p className="text-sm">No tasks yet. {person.name} adds them on Log my day.</p> : <div className="mt-4"><p className="num mb-1.5 flex justify-between gap-3 text-sm"><span><strong className="font-medium"><Odometer>{h(splitSum)}</Odometer></strong><span className="text-soft"> of a {h(usual)} day</span></span><span className={splitSum === usual ? "text-good" : "font-medium text-low"}>{splitSum === usual ? "Adds up" : splitSum < usual ? `${h(sum([usual, -splitSum]))} not given to a task` : `${h(sum([splitSum, -usual]))} too much`}</span></p><Fill value={splitSum} target={usual} /></div>}
       </fieldset>
       {error && <p role="alert" className="mt-4 text-sm font-medium text-bad">{error}</p>}
-      <button className="btn btn-main mt-4" disabled={busy}>{busy ? "Saving…" : "Save working hours"}</button>
+      <Metal className="mt-4" disabled={busy}><Morph>{busy ? "Saving…" : "Save working hours"}</Morph></Metal>
       {history.length > 1 && <details className="mt-5 text-sm"><summary className="cursor-pointer text-soft">Earlier hours</summary>
         <ul className="mt-1 text-soft">{history.map((s) => <li key={s.from}>From {nice(s.from)}: {h(sum(s.week))} a week</li>)}</ul></details>}
     </form>

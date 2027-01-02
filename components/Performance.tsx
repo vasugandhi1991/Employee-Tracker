@@ -144,7 +144,7 @@ export function Person({ state, e, rows, spent, target, spare, missing, days, da
       </section>
       {!projects.length && <p className="card p-4 text-sm text-soft">No hours or targets in this period.</p>}
       <div className={filtered || !projects.length ? "" : "person"}>
-        {!filtered && projects.length > 0 && <div className="grid min-w-0 gap-4"><section className="card p-5"><div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1"><h2>Hours by {by}</h2><Key /></div><Bars groups={groups} /></section><Trend weeks={weeksUpTo(state, [e.id], dates[dates.length - 1], today)} /></div>}
+        {!filtered && projects.length > 0 && <div className="grid min-w-0 gap-4"><section className="card p-5"><div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1"><h2>Hours by {by}</h2><Key /></div><Bars groups={groups} /></section><Trend behind={state.settings.behind} weeks={weeksUpTo(state, [e.id], dates[dates.length - 1], today)} /></div>}
         {projects.length > 0 && <section className="card px-5 pt-5 pb-2"><h2>Work and output</h2>
           {projects.map(({ p, rows }) => <div key={p.id} className="mt-4"><h3><ProjectTag state={state} id={p.id} /></h3>
             <ul>{[...rows].sort((a, b) => b.spent - a.spent).map((r) => <li key={r.task.id} className="task"><span className="font-medium">{r.task.name}</span>

@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { addDays, clock, gone, h, key, lineText, loggedOn, metricTotals, nice, sum, targetOn, type Day, type Employee, type Output, type State } from "@/lib/data";
 import type { Problem } from "@/lib/sheet";
 import type { ViewProps } from "./App";
 import EntryForm from "./EntryForm";
 import Performance from "./Performance";
+import { useGenie } from "./motion/genie";
 import { Avatar, Chip, Fill, HoursNote, Nav, OutputList, ProjectTag, Ring, Toast } from "./ui";
 import WorkingHours from "./WorkingHours";
 
@@ -23,9 +24,9 @@ export default function Director({ canEdit, whole, setsGoals, dept, setDept, pro
     <>
       <Nav label={canEdit ? "Admin sections" : "Team sections"} items={canEdit ? TABS : TABS.filter(([id]) => id !== "Working hours")} current={tab} onPick={(t) => { if (p.leave()) { p.dirty.current = false; setTab(t); setMsg(""); setHoursFor(""); } }} />
       <Toast msg={msg} onDone={() => setMsg("")} />
-      <div key={tab} className="fade">
+      <div key={tab} className={tab === "Daily" ? "cascade" : "fade"}>
       {tab === "Daily" && <Daily deptFilter={deptFilter} state={shown} today={p.today} onEdit={onEdit} />}
-      {tab === "Performance" && <Performance deptFilter={deptFilter} state={shown} today={p.today} onEdit={onEdit} goals={{ whole, save: setsGoals ? p.save : undefined, onSaved: setMsg }} act={onEdit && { save: p.save, onSaved: setMsg, onEdit, onHours: (emp) => { setHoursFor(emp); setTab("Working hours"); }, problems }} />}
+      {tab === "Performance" && <Performance deptFilter={deptFilter} state={shown} today={p.today} onEdit={onEdit} goals={{ whole, save: setsGoals ? p.save : undefined }} act={onEdit && { save: p.save, onSaved: setMsg, onEdit, onHours: (emp) => { setHoursFor(emp); setTab("Working hours"); }, problems }} />}
       {canEdit && tab === "Working hours" && <WorkingHours key={dept} deptFilter={deptFilter} {...p} state={shown} first={hoursFor} onSaved={setMsg} />}
       </div>
       {edit && <DayDialog {...p} {...edit} onClose={() => { p.dirty.current = false; setEdit(null); }} onSaved={(m) => { setMsg(m); setEdit(null); }} />}
@@ -60,9 +61,9 @@ function Daily({ state, today, onEdit, deptFilter }: { deptFilter: ReactNode; st
         </div>
       </section>
       {pending.length > 0 && <section className="card mb-4 p-5" aria-labelledby="waiting"><h2 id="waiting">{date === today ? "Still to come" : "Not submitted"}</h2>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{pending.map(({ e, target }) => <li key={e.id} className="now"><Avatar name={e.name} dept={e.dept} /><span className="min-w-0 grow"><span className="block truncate text-sm font-medium">{e.name}</span><span className="num block text-[.8125rem] text-soft">{h(target)} expected</span></span>
+        <ul className="cascade mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">{pending.map(({ e, target }) => <li key={e.id} className="now"><Avatar name={e.name} dept={e.dept} /><span className="min-w-0 grow"><span className="block truncate text-sm font-medium">{e.name}</span><span className="num block text-[.8125rem] text-soft">{h(target)} expected</span></span>
           {onEdit && <button className="btn btn-quiet !px-2" aria-label={`Fill in ${e.name}'s day`} onClick={() => onEdit(e.id, date)}>Fill in</button>}</li>)}</ul></section>}
-      {full.length > 0 && <section className="card p-2" aria-label={`Who did what ${name}`}>{full.map((r) => <DayRow key={`${r.e.id}${date}`} {...r} state={state} date={date} onEdit={onEdit} />)}</section>}
+      {full.length > 0 && <section key={date} className="card cascade p-2" aria-label={`Who did what ${name}`}>{full.map((r) => <DayRow key={`${r.e.id}${date}`} {...r} state={state} date={date} onEdit={onEdit} />)}</section>}
       {off.length > 0 && <div className="mt-4 flex flex-wrap items-center gap-1.5 text-sm"><span className="mr-1 text-soft">Day off:</span>{off.map(({ e }) => onEdit ? <button key={e.id} type="button" className="who" title={`Fill in ${e.name}'s day`} onClick={() => onEdit(e.id, date)}>{e.name}</button> : <span key={e.id} className="who">{e.name}</span>)}</div>}
     </>
   );
@@ -93,7 +94,7 @@ export const outputText = (o: Output) => o.lines.map(lineText).join("; ");
 
 function DayDialog({ emp, date, onClose, onSaved, ...p }: ViewProps & { emp: string; date: string; onClose: () => void; onSaved: (m: string) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { const d = ref.current; d?.showModal(); return () => d?.close(); }, []);
+  useGenie(ref);
   const k = key(emp, date), day = p.state.days[k], person = p.state.employees.find((e) => e.id === emp)!;
   const old = date < addDays(p.today, -p.state.settings.editDays);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
